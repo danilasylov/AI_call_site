@@ -1,0 +1,83 @@
+openapi: 3.0.3
+info:
+  title: AI Voice Assistant Platform API
+  version: 1.0.0
+  description: |
+    Внутренний API для личного кабинета, обеспечивающий создание ассистентов, 
+    управление номерами, загрузку документов (RAG) и инициализацию звонков 
+    (без предоставления публичного REST API клиентам для написания их собственных дайлеров).
+servers:
+  - url: 'https://api.yourdomain.com/v1'
+    description: Основной сервер
+paths:
+  /assistants:
+    get:
+      summary: Получить список всех ИИ-ассистентов пользователя
+      responses:
+        '200':
+          description: Успешный запрос
+    post:
+      summary: Создать нового ИИ-ассистента
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                system_prompt:
+                  type: string
+                voice_id:
+                  type: string
+                n8n_webhook_url:
+                  type: string
+                  description: URL к вебхуку Make.com или n8n для внешних функций (календарь и т.д.)
+      responses:
+        '201':
+          description: Ассистент успешно создан
+
+  /assistants/{id}/documents:
+    post:
+      summary: Загрузить документ для обучения ИИ (база знаний / RAG)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF, TXT или DOCX файл для векторизации
+      responses:
+        '200':
+          description: Файл успешно загружен, распарсен и добавлен в векторную БД
+          
+  /calls/initiate:
+    post:
+      summary: Инициировать исходящий звонок (кнопкой из кабинета)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assistant_id:
+                  type: string
+                  format: uuid
+                target_phone_number:
+                  type: string
+      responses:
+        '200':
+          description: Команда передана в ядро (Go) -> маршрутизация Voximplant начата
+
+  /calls/history:
+    get:
+      summary: Получить историю звонков с записями
+      responses:
+        '200':
+          description: Массив логов (включая ссылки на локальный сервер/Storage для скачивания .mp3 и транскрипции)

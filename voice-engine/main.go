@@ -1,0 +1,631 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+	"voice-engine/internal/rag"
+	"voice-engine/internal/supabase"
+	"voice-engine/internal/yandex"
+
+	"github.com/gorilla/websocket"
+	"github.com/yandex-cloud/go-genproto/yandex/cloud/ai/stt/v3"
+)
+
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+// Yandex Cloud Тарифы (в рублях)
+const (
+	RateSTTPerMin    = 1.10   // 1.10 р / мин
+	RateTTSPerChar   = 0.0003  // 300 р / 1 млн симв
+	RateGPTLiteToken = 0.0001  // 100 р / 1 млн токенов
+	RateGPTProToken  = 0.0010  // 1000 р / 1 млн токенов
+)
+
+type AssistantConfig struct {
+	SystemPrompt     string  `json:"system_prompt"`
+	VoiceID          string  `json:"voice_id"`
+	FolderID         string  `json:"folder_id"`
+	ApiKey           string  `json:"api_key"`
+	Temperature      float64 `json:"temperature"`
+	MaxTokens        int     `json:"max_tokens"`
+	ModelVersion     string  `json:"model_version"`
+	FirstMessageText string  `json:"first_message_text"`
+	FirstMessageMode string  `json:"first_message_mode"`
+	VoiceSpeed       float64 `json:"voice_speed"`
+	VoiceEmotion     string   `json:"voice_emotion"`
+	KnowledgeContext string   `json:"knowledge_context"`
+	SupabaseUrl      string   `json:"supabase_url"`
+	SupabaseKey      string   `json:"supabase_key"`
+	ActiveDocIds       []string `json:"active_document_ids"`
+	AssistantID        string   `json:"assistant_id"`
+	WorkspaceID        string   `json:"workspace_id"`
+	PostAnalysisPrompt string   `json:"post_analysis_prompt"`
+	YandexEmail        string   `json:"yandex_email"`
+	YandexAppPassword   string  `json:"yandex_app_password"`
+}
+
+type WSMessage struct {
+	Type    string `json:"type"` // "text", "audio", "status"
+	Content string `json:"content,omitempty"`
+}
+
+func handleTestCall(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Println("WS Upgrade Error:", err)
+		return
+	}
+	defer conn.Close()
+
+	log.Println("Клиент подключился")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, firstMsg, err := conn.ReadMessage()
+	if err != nil {
+		return
+	}
+
+	var config AssistantConfig
+	json.Unmarshal(firstMsg, &config)
+	if config.FolderID == "" {
+		config.FolderID = "b1gt9ear1kuib5fkbumb"
+	}
+	if config.ApiKey == "" {
+		config.ApiKey = os.Getenv("YANDEX_API_KEY")
+		if config.ApiKey == "" {
+			config.ApiKey = os.Getenv("YANDEX_API_KEY") // Фоллбэк
+		}
+	}
+	if config.MaxTokens <= 0 {
+		config.MaxTokens = 50 // Значение по умолчанию для коротких голосовых ответов
+	}
+
+	skClient, err := yandex.NewSpeechKitClient(ctx, config.ApiKey)
+	if err != nil {
+		log.Println("SpeechKit Client Error:", err)
+		return
+	}
+
+	var history []yandex.Message
+	fullPrompt := config.SystemPrompt
+	if config.KnowledgeContext != "" {
+		fullPrompt = fullPrompt + "\n\n### БАЗА ЗНАНИЙ (ИСПОЛЬЗУЙ ЭТИ ДАННЫЕ ДЛЯ ОТВЕТА):\n" + config.KnowledgeContext
+	}
+	// Инструкция для календаря
+	if config.YandexEmail != "" && config.YandexAppPassword != "" {
+		now := time.Now().Format("2006-01-02T15:04")
+		fullPrompt = fullPrompt + "\n\n### ПРАВИЛО ЗАПИСИ В КАЛЕНДАРЬ:\nЕсли клиент просит записать его на встречу, в самом конце своего ответа добавь метку: [[YANDEX_CAL: ГГГГ-ММ-ДДTЧЧ:ММ:СС | Название]]. Текущая дата и время для расчета: " + now + ". ПРИМЕР: [[YANDEX_CAL: 2024-04-01T10:00:00 | Консультация]]."
+	}
+	
+	// ОСОБЫЕ ИНСТРУКЦИИ ДЛЯ ЖИВОЙ РЕЧИ
+	fullPrompt = fullPrompt + `
+	### ОСОБЫЕ ИНСТРУКЦИИ ДЛЯ РЕЧИ:
+	- Говори как человек, а не робот. Добавляй паузы для выразительности. 
+	- Чтобы сделать паузу, используй троеточия... или техническую метку [[ sil 500 ]] (где 500 - миллисекунды).
+	- Если нужно что-то выделить, ставь знак + перед гласной для ударения (например, при+вет, как дел+а?).
+	- Говори четко и выговаривай звуки, когда это важно.
+	
+	### ПРАВИЛО ИГНОРИРОВАНИЯ ШУМА:
+	Если ты видишь в фразе пользователя бессмысленный текст, отдельные звуки, междометия (ага, угу, э-э, кхм) или слова, которые выглядят как случайный фоновый шум без смысла — ИГНОРИРУЙ ИХ И ПРОДОЛЖАЙ СВОЮ ПРЕДЫДУЩУЮ МЫСЛЬ. Не извиняйся, не обращай внимания на шум и не переспрашивай "что вы сказали?". Представь, что собеседник просто кашлянул.
+	`
+	history = append(history, yandex.Message{Role: "system", Text: fullPrompt})
+
+	// Вместо одного глобального стрима, мы будем создавать стрим на каждую utterance
+	var (
+		sttStream stt.Recognizer_RecognizeStreamingClient
+		sttCtx    context.Context
+		sttCancel context.CancelFunc
+		gptCancel context.CancelFunc // Контекст для прерывания генерации GPT
+		mu        sync.Mutex // Синхронизация состояния (history, sttStream)
+		wsMu      sync.Mutex // Синхронизация записи в WebSocket
+		
+		// Биллинг-счетчики
+		startTime      = time.Now()
+		totalCharsUsed = 0
+		totalTokens    = 0
+		totalSTTSeconds = 0 // Учитывает кратные 15 секундам сессии
+		currentSTTStart time.Time // Время старта текущего STT-вещания
+	)
+
+	// Запуск первого сообщения
+	if config.FirstMessageMode == "bot_speaks_first" && config.FirstMessageText != "" {
+		mu.Lock()
+		history = append(history, yandex.Message{Role: "assistant", Text: config.FirstMessageText})
+		mu.Unlock()
+
+		go func(text string) {
+			wsMu.Lock()
+			conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: text})
+			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Content: text})
+			wsMu.Unlock()
+
+			voiceID := config.VoiceID
+			if voiceID == "" {
+				voiceID = "alena"
+			}
+			speed := config.VoiceSpeed
+			if speed <= 0 {
+				speed = 1.0
+			}
+			
+			emotion := config.VoiceEmotion
+			if emotion == "" {
+				emotion = "neutral"
+			}
+			audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, text, voiceID, speed, emotion)
+			if err == nil {
+				mu.Lock()
+				totalCharsUsed += len(text)
+				mu.Unlock()
+				wsMu.Lock()
+				conn.WriteMessage(websocket.BinaryMessage, audio)
+				wsMu.Unlock()
+			} else {
+				log.Println("First message TTS err:", err)
+			}
+		}(config.FirstMessageText)
+	}
+
+	handleGPTAndTTS := func(gptCtx context.Context, text string) {
+		log.Printf("User (STT): %s\n", text)
+		mu.Lock()
+		history = append(history, yandex.Message{Role: "user", Text: text})
+		mu.Unlock()
+
+		wsMu.Lock()
+		conn.WriteJSON(WSMessage{Type: "user_text", Content: text})
+		wsMu.Unlock()
+
+		// Динамический RAG: Ищем релевантные куски в базе знаний
+		var dynamicContext string
+		if config.SupabaseUrl != "" && len(config.ActiveDocIds) > 0 {
+			emb, err := yandex.GetEmbeddings(config.FolderID, config.ApiKey, text)
+			if err == nil {
+				sbClient := supabase.NewClient(config.SupabaseUrl, config.SupabaseKey)
+				matches, err := sbClient.MatchDocuments(emb, 0.4, 3, config.ActiveDocIds)
+				if err == nil && len(matches) > 0 {
+					var chunks []string
+					for _, m := range matches {
+						chunks = append(chunks, m.Content)
+					}
+					dynamicContext = strings.Join(chunks, "\n\n---\n")
+					log.Printf(">>> Найдено %d релевантных кусков в базе знаний <<<\n", len(matches))
+				}
+			} else {
+				log.Println("Embedding Error:", err)
+			}
+		}
+
+		// Запускаем GPT стриминг
+		mu.Lock()
+		currentHistory := make([]yandex.Message, len(history))
+		copy(currentHistory, history)
+		mu.Unlock()
+
+		// Если нашли динамический контекст, добавляем его в сообщение user (или system на этот ход)
+		if dynamicContext != "" {
+			// Находим последний user message в копии и добавляем контекст
+			for i := len(currentHistory) - 1; i >= 0; i-- {
+				if currentHistory[i].Role == "user" {
+					currentHistory[i].Text = "### КОНТЕКСТ ДАННЫХ:\n" + dynamicContext + "\n\n### ВОПРОС ПОЛЬЗОВАТЕЛЯ:\n" + currentHistory[i].Text
+					break
+				}
+			}
+		}
+
+		gptChan, err := yandex.ChatGPTStream(gptCtx, config.FolderID, config.ApiKey, config.ModelVersion, config.Temperature, config.MaxTokens, currentHistory)
+		if err != nil {
+			log.Println("GPT Stream Error:", err)
+			return
+		}
+
+		// Разделяем токены на входящие (примерно 1 токен = 3.5 символа) и считаем их сразу
+		var currentInputChars int
+		for _, m := range currentHistory {
+			currentInputChars += len(m.Text)
+		}
+		mu.Lock()
+		totalTokens += (currentInputChars / 3) + 10 // + входящий контекст
+		mu.Unlock()
+
+		var fullAssistantReply strings.Builder
+		var sentenceBuffer strings.Builder
+
+		for chunk := range gptChan {
+			mu.Lock()
+			totalTokens += len([]rune(chunk)) / 3 // приблизительно исходящие токены
+			mu.Unlock()
+			fullAssistantReply.WriteString(chunk)
+			sentenceBuffer.WriteString(chunk)
+
+			// Перехват команды календаря из потока
+			totalText := fullAssistantReply.String()
+			if strings.Contains(totalText, "[[YANDEX_CAL:") && strings.Contains(totalText, "]]") {
+				startIdx := strings.Index(totalText, "[[")
+				endIdx := strings.Index(totalText, "]]") + 2
+				command := totalText[startIdx:endIdx]
+				
+				// Вырезаем команду из sentenceBuffer, чтобы её не озвучило TTS
+				cleanChunk := strings.ReplaceAll(chunk, command, "")
+				_ = cleanChunk // (временно, так как всё равно идет sentence)
+				
+				// Запускаем запись в календарь асинхронно
+				if config.YandexEmail != "" && config.YandexAppPassword != "" {
+					parts := strings.Split(strings.Trim(command, "[]"), ":")
+					if len(parts) >= 2 {
+						data := strings.Split(strings.Join(parts[1:], ":"), "|") 
+						if len(data) >= 1 {
+							dateStr := strings.TrimSpace(data[0])
+							summary := "Запись от Ассистента"
+							if len(data) > 1 {
+								summary = strings.TrimSpace(data[1])
+							}
+							log.Printf(">>> ЗАПИСЬ В КАЛЕНДАРЬ (CalDAV): %s на %s <<<\n", summary, dateStr)
+							go yandex.AddCalendarEvent(config.YandexEmail, config.YandexAppPassword, summary, dateStr, "Звонок через АИ Ассистента")
+						}
+					}
+				}
+				
+				// Очищаем sentenceBuffer от команды (оставляем только текст до команды)
+				currentSentenceText := sentenceBuffer.String()
+				cleanSentence := strings.ReplaceAll(currentSentenceText, command, "")
+				sentenceBuffer.Reset()
+				sentenceBuffer.WriteString(cleanSentence)
+				
+				// Помечаем в истории, что команда была (но из финальной истории тоже вырежем)
+			}
+
+			// Прячем от пользователя технические метки (календарь, паузы и т.д.)
+			displayChunk := chunk
+			if strings.Contains(displayChunk, "[[") && strings.Contains(displayChunk, "]]") {
+				// Если чанк содержит целую метку
+				start := strings.Index(displayChunk, "[[")
+				end := strings.Index(displayChunk, "]]") + 2
+				displayChunk = displayChunk[:start] + displayChunk[end:]
+			} else if strings.Contains(displayChunk, "[[") {
+				// Если только начало метки - обрезаем
+				displayChunk = strings.Split(displayChunk, "[[")[0]
+			}
+			
+			wsMu.Lock()
+			conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: displayChunk})
+			wsMu.Unlock()
+
+			// Если накопилось предложение
+			if strings.ContainsAny(chunk, ".!?\n") {
+				sentence := strings.TrimSpace(sentenceBuffer.String())
+				if sentence != "" {
+					voiceID := config.VoiceID
+					if voiceID == "" {
+						voiceID = "alena"
+					}
+					speed := config.VoiceSpeed
+					if speed <= 0 {
+						speed = 1.0
+					}
+					emotion := config.VoiceEmotion
+					if emotion == "" {
+						emotion = "neutral"
+					}
+					audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, sentence, voiceID, speed, emotion)
+					if err == nil {
+						mu.Lock()
+						totalCharsUsed += len(sentence)
+						mu.Unlock()
+						// Отправляем чанк аудио на фронт
+						select {
+						case <-gptCtx.Done():
+							// Прервано, не отправляем аудио
+						default:
+							wsMu.Lock()
+							conn.WriteMessage(websocket.BinaryMessage, audio)
+							wsMu.Unlock()
+						}
+					}
+					sentenceBuffer.Reset()
+				}
+			}
+		}
+
+		// Добавляем прерванный или полный ответ в историю
+		finalReply := fullAssistantReply.String()
+		if finalReply != "" {
+			mu.Lock()
+			history = append(history, yandex.Message{Role: "assistant", Text: finalReply})
+			mu.Unlock()
+			
+			wsMu.Lock()
+			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Content: finalReply})
+			wsMu.Unlock()
+		}
+	}
+
+	startSTTStream := func() {
+		if sttCancel != nil {
+			sttCancel()
+		}
+		sttCtx, sttCancel = context.WithCancel(ctx)
+		stream, err := skClient.StreamSTT(config.FolderID)
+		if err != nil {
+			log.Println("STT Stream Init Error:", err)
+			return
+		}
+		sttStream = stream
+		currentSTTStart = time.Now()
+
+		go func(currentStream stt.Recognizer_RecognizeStreamingClient, cCtx context.Context) {
+			hasFinal := false
+			for {
+				resp, err := currentStream.Recv()
+				if err != nil {
+					if err != io.EOF {
+						// Log only if not canceled explicitly
+						if cCtx.Err() == nil {
+							log.Println("STT Recv Error:", err)
+						}
+					}
+					return
+				}
+
+				if partial := resp.GetPartial(); partial != nil && !hasFinal {
+					mu.Lock()
+					if gptCancel != nil {
+						// Проверим, есть ли текст в partial
+						var text string
+						for _, alt := range partial.GetAlternatives() {
+							text += alt.GetText()
+						}
+						text = strings.TrimSpace(text)
+						
+						// Считаем прерыванием только если юзер реально что-то сказал (длиннее 4 символов)
+						// Это спасает от шумов типа "а", "э" или дыхания, которые STT мог распознать
+						if len([]rune(text)) > 4 {
+							gptCancel()
+							gptCancel = nil
+							
+							log.Printf(">>> ИИ ПРЕРВАН: Услышал '%s' <<<", text)
+							wsMu.Lock()
+							conn.WriteJSON(WSMessage{Type: "interrupt"})
+							wsMu.Unlock()
+						}
+					}
+					mu.Unlock()
+				}
+
+				if final := resp.GetFinal(); final != nil {
+					hasFinal = true
+					for _, variant := range final.GetAlternatives() {
+						text := variant.GetText()
+						if text == "" {
+							continue
+						}
+						
+						mu.Lock()
+						if gptCancel != nil {
+							gptCancel()
+						}
+						wsMu.Lock()
+						conn.WriteJSON(WSMessage{Type: "interrupt"})
+						wsMu.Unlock()
+
+						var gptCtx context.Context
+						gptCtx, gptCancel = context.WithCancel(ctx)
+						mu.Unlock()
+
+						// Запускаем GPT обработку асинхронно
+						go handleGPTAndTTS(gptCtx, text)
+					}
+				}
+			}
+		}(sttStream, sttCtx)
+	}
+
+	for {
+		messageType, p, err := conn.ReadMessage()
+		if err != nil {
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+				log.Printf("WS Read Error: %v\n", err)
+			}
+			break
+		}
+
+		if messageType == websocket.TextMessage {
+			log.Printf("Received Text Message: %s\n", string(p))
+			var msg WSMessage
+			if err := json.Unmarshal(p, &msg); err == nil {
+				if msg.Type == "audio_start" {
+					log.Println(">>> Frontend sent audio_start")
+					mu.Lock()
+					startSTTStream()
+					mu.Unlock()
+				} else if msg.Type == "audio_stop" {
+					log.Println(">>> Frontend sent audio_stop")
+					mu.Lock()
+					if sttStream != nil {
+						sttStream.CloseSend() // ВАЖНО: говорим Яндексу, что мы закончили отправлять аудио
+						sttStream = nil
+						// STT тарифицируется кратно 15 секундам (минимум 15)
+						sessionSeconds := int(time.Since(currentSTTStart).Seconds())
+						if sessionSeconds < 15 {
+							sessionSeconds = 15
+						} else {
+							sessionSeconds = ((sessionSeconds / 15) + 1) * 15
+						}
+						totalSTTSeconds += sessionSeconds
+					}
+					mu.Unlock()
+				}
+			} else {
+				log.Printf("JSON Unmarshal error: %v\n", err)
+			}
+		} else if messageType == websocket.BinaryMessage {
+			mu.Lock()
+			if sttStream == nil {
+				// Если стрим еще не создан (напр. фронт не прислал audio_start), создаем его
+				startSTTStream()
+			}
+			err = sttStream.Send(&stt.StreamingRequest{
+				Event: &stt.StreamingRequest_Chunk{
+					Chunk: &stt.AudioChunk{
+						Data: p,
+					},
+				},
+			})
+			mu.Unlock()
+
+			if err != nil {
+				log.Println("STT Send Error:", err)
+			}
+		}
+	}
+	// Завершение сессии и пост-анализ
+	go func() {
+		duration := int(time.Since(startTime).Seconds())
+		transcript := ""
+		for _, m := range history {
+			if m.Role != "system" {
+				transcript += fmt.Sprintf("%s: %s\n", m.Role, m.Text)
+			}
+		}
+		saveCallAndAnalyze(config, transcript, duration, totalCharsUsed, totalTokens, totalSTTSeconds)
+	}()
+}
+
+func saveCallAndAnalyze(config AssistantConfig, transcript string, durationSec int, charsUsed int, tokensUsed int, sttBillableSeconds int) {
+	if config.AssistantID == "" || config.SupabaseUrl == "" {
+		return
+	}
+
+	// Расчет стоимости
+	sttCost := float64(sttBillableSeconds) / 60.0 * RateSTTPerMin
+	ttsCost := float64(charsUsed) * RateTTSPerChar
+	
+	gptRate := RateGPTLiteToken
+	if config.ModelVersion == "yandexgpt-pro" {
+		gptRate = RateGPTProToken
+	}
+	gptCost := float64(tokensUsed) * gptRate
+	
+	totalCost := sttCost + ttsCost + gptCost
+
+	analysis := ""
+	finalStatus := "completed" // Дефолт
+
+	// Если есть промпт для анализа — просим GPT проанализировать
+	if config.PostAnalysisPrompt != "" {
+		analysisPrompt := fmt.Sprintf("ПРОМПТ ДЛЯ АНАЛИЗА:\n%s\n\nТРАНСКРИПТ РАЗГОВОРА:\n%s\n\nТвоя задача: проанализируй разговор и верни ответ в формате: { \"status\": \"...\", \"summary\": \"...\" }", config.PostAnalysisPrompt, transcript)
+		
+		messages := []yandex.Message{{Role: "system", Text: analysisPrompt}}
+		// Используем блокирующий запрос GPT (не стрим)
+		respChan, err := yandex.ChatGPTStream(context.Background(), config.FolderID, config.ApiKey, config.ModelVersion, 0.3, 500, messages)
+		if err == nil {
+			var fullResp strings.Builder
+			for chunk := range respChan {
+				fullResp.WriteString(chunk)
+			}
+			analysis = fullResp.String()
+			
+			// Пытаемся вытащить статус из JSON-ответа модели
+			type GPTAnalysis struct {
+				Status  string `json:"status"`
+				Summary string `json:"summary"`
+			}
+			var result GPTAnalysis
+			// Очистка от markdown если есть
+			cleanJson := strings.TrimSpace(fullResp.String())
+			cleanJson = strings.TrimPrefix(cleanJson, "```json")
+			cleanJson = strings.TrimSuffix(cleanJson, "```")
+			
+			if err := json.Unmarshal([]byte(cleanJson), &result); err == nil {
+				if result.Status != "" {
+					finalStatus = result.Status
+				}
+			}
+		}
+	}
+
+	// Сохраняем звонок в Supabase
+	payload := map[string]interface{}{
+		"assistant_id":     config.AssistantID,
+		"workspace_id":     config.WorkspaceID,
+		"transcript":       transcript,
+		"status":           finalStatus,
+		"analysis":         analysis,
+		"duration_seconds":  durationSec,
+		"tokens_used":      tokensUsed,
+		"characters_used":  charsUsed,
+		"cost":             totalCost,
+		"call_type":        "test",
+		"target_phone":     "Browser Test", // Для базы данных, чтобы не было NULL
+	}
+	body, _ := json.Marshal(payload)
+	req, _ := http.NewRequest("POST", config.SupabaseUrl+"/rest/v1/calls", bytes.NewBuffer(body))
+	req.Header.Set("apikey", config.SupabaseKey)
+	req.Header.Set("Authorization", "Bearer "+config.SupabaseKey)
+	req.Header.Set("Content-Type", "application/json")
+	
+	resp, err := http.DefaultClient.Do(req)
+	logInfo := ""
+	if err != nil {
+		logInfo = fmt.Sprintf("Ошибка запроса в Supabase: %v", err)
+		log.Println(logInfo)
+	} else if resp != nil {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		logInfo = fmt.Sprintf("Supabase API: HTTP %d, Response: %s\n", resp.StatusCode, string(bodyBytes))
+		log.Printf(logInfo)
+		resp.Body.Close()
+	}
+	
+	f, _ := os.OpenFile("db_log.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if f != nil {
+		f.WriteString(logInfo + "\n")
+		f.Close()
+	}
+
+	log.Printf(">>> Анализ завершен. Статус звонка: %s <<<\n", finalStatus)
+}
+
+func handleVectorize(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	apiKey := os.Getenv("YANDEX_API_KEY")
+	folderID := "b1gt9ear1kuib5fkbumb"
+	supabaseUrl := os.Getenv("SUPABASE_URL")
+	supabaseKey := os.Getenv("SUPABASE_KEY")
+
+	log.Println(">>> Принимаю запрос на векторизацию...")
+	go func() {
+		err := rag.ProcessPendingDocuments(folderID, apiKey, supabaseUrl, supabaseKey)
+		if err != nil {
+			log.Println("Vectorization Error:", err)
+		} else {
+			log.Println(">>> Векторизация завершена успешно!")
+		}
+	}()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted) // Запущенно в фоне
+	json.NewEncoder(w).Encode(map[string]string{"status": "processing"})
+}
+
+func main() {
+	http.HandleFunc("/ws/test-assistant", handleTestCall)
+	http.HandleFunc("/api/vectorize", handleVectorize)
+	log.Println("Voice Engine running on :8080")
+	http.ListenAndServe(":8080", nil)
+}
