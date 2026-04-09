@@ -9,6 +9,7 @@ require (
 	github.com/golang-jwt/jwt/v4 v4.5.1 // indirect
 	github.com/hashicorp/errwrap v1.0.0 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
+	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/yandex-cloud/go-genproto v0.46.0 // indirect
 	github.com/yandex-cloud/go-sdk v0.31.0 // indirect
 	golang.org/x/net v0.28.0 // indirect

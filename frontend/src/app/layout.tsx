@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
+import { AppRouterCacheProvider } from '@mui/material-nextjs/v15-appRouter';
+import { ThemeProvider } from '@mui/material/styles';
+import CssBaseline from '@mui/material/CssBaseline';
+import { theme } from "@/lib/theme";
 import { Sidebar } from "@/components/sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthWrapper } from "@/components/auth-wrapper";
+import { Box } from '@mui/material';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -26,25 +29,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="ru"
-      className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-    >
-      <body>
-        <TooltipProvider>
-          <AuthWrapper>
-            <div className="grid min-h-screen w-full md:grid-cols-[250px_1fr]">
-              <div className="hidden md:block">
+    <html lang="ru">
+      <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <AppRouterCacheProvider>
+          <ThemeProvider theme={theme}>
+            <CssBaseline />
+            <AuthWrapper>
+              <Box sx={{ display: 'flex', height: '100vh', width: '100vw', minWidth: '1200px', overflow: 'hidden', bgcolor: 'background.default' }}>
                 <Sidebar />
-              </div>
-              <div className="flex flex-col h-screen overflow-hidden">
-                <main className="flex-1 overflow-auto bg-background flex flex-col">
+                <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
                   {children}
-                </main>
-              </div>
-            </div>
-          </AuthWrapper>
-        </TooltipProvider>
+                </Box>
+              </Box>
+            </AuthWrapper>
+          </ThemeProvider>
+        </AppRouterCacheProvider>
       </body>
     </html>
   );

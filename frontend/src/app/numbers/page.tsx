@@ -1,61 +1,82 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Phone, Plus } from "lucide-react";
+"use client";
+
+import { 
+  Box, Typography, Button, Card, CardContent, CardHeader, 
+  List, ListItem, ListItemIcon, ListItemText, Chip, 
+  Divider, Paper, Avatar 
+} from "@mui/material";
+import { Phone, Add, Settings } from "@mui/icons-material";
 
 export default function NumbersPage() {
   return (
-    <div className="flex flex-col gap-6 w-full">
-      <div className="flex items-center justify-between border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Номера телефонов</h1>
-          <p className="text-sm text-muted-foreground mt-1">Управление исходящими и входящими номерами SIP</p>
-        </div>
-        <Button><Plus className="mr-2 h-4 w-4"/> Купить номер</Button>
-      </div>
+    <Box sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 900, mx: 'auto', width: '100%' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid', borderColor: 'divider', pb: 3 }}>
+        <Box>
+          <Typography variant="h5" sx={{ fontWeight: 700 }}>Номера телефонов</Typography>
+          <Typography variant="body2" color="text.secondary">Управление исходящими и входящими номерами SIP</Typography>
+        </Box>
+        <Button variant="contained" startIcon={<Add />}>Купить номер</Button>
+      </Box>
 
-      <div className="grid gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Мои номера (Voximplant)</CardTitle>
-            <CardDescription>Номера, привязанные к вашим ИИ-ассистентам</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="border rounded-lg">
-              <div className="flex items-center justify-between p-4 border-b bg-muted/20">
-                <div className="flex items-center gap-4">
-                  <div className="bg-primary/10 p-2 rounded text-primary">
-                    <Phone className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="font-medium font-mono">+7 (495) 123-45-67</p>
-                    <p className="text-xs text-muted-foreground">Москва (Для входящих звонков)</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded font-medium">Активен</div>
-                  <Button variant="ghost" size="sm">Настроить</Button>
-                </div>
-              </div>
-              
-              <div className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-4">
-                   <div className="bg-primary/10 p-2 rounded text-primary">
-                    <Phone className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="font-medium font-mono">+7 (999) 000-11-22</p>
-                    <p className="text-xs text-muted-foreground">Мобильный (Для холодных исходящих)</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded font-medium">Активен</div>
-                  <Button variant="ghost" size="sm">Настроить</Button>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+        <CardHeader 
+          title="Мои номера (Voximplant)" 
+          titleTypographyProps={{ variant: 'h6', sx: { fontWeight: 700 } }}
+          subheader="Номера, привязанные к вашим ИИ-ассистентам"
+          sx={{ bgcolor: 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}
+        />
+        <CardContent sx={{ p: 0 }}>
+          <List disablePadding>
+            <ListItem
+              sx={{ p: 3 }}
+              secondaryAction={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <Chip label="Активен" size="small" color="success" variant="outlined" sx={{ fontWeight: 700, fontSize: 10 }} />
+                  <Button variant="text" size="small" startIcon={<Settings />}>Настроить</Button>
+                </Box>
+              }
+            >
+              <ListItemIcon>
+                <Avatar sx={{ bgcolor: 'primary.main', borderRadius: 2 }}>
+                  <Phone />
+                </Avatar>
+              </ListItemIcon>
+              <ListItemText 
+                primary={<Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>+7 (495) 123-45-67</Typography>}
+                secondary="Москва (Для входящих звонков)"
+                slotProps={{ secondary: { sx: { variant: 'caption', color: 'text.secondary' } } }}
+              />
+            </ListItem>
+            
+            <Divider />
+
+            <ListItem
+              sx={{ p: 3 }}
+              secondaryAction={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <Chip label="Активен" size="small" color="success" variant="outlined" sx={{ fontWeight: 700, fontSize: 10 }} />
+                  <Button variant="text" size="small" startIcon={<Settings />}>Настроить</Button>
+                </Box>
+              }
+            >
+              <ListItemIcon>
+                <Avatar sx={{ bgcolor: 'primary.main', borderRadius: 2 }}>
+                  <Phone />
+                </Avatar>
+              </ListItemIcon>
+              <ListItemText 
+                primary={<Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>+7 (999) 000-11-22</Typography>}
+                secondary="Мобильный (Для холодных исходящих)"
+                slotProps={{ secondary: { sx: { variant: 'caption', color: 'text.secondary' } } }}
+              />
+            </ListItem>
+          </List>
+        </CardContent>
+      </Card>
+
+      <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', borderRadius: 4, bgcolor: 'action.hover', borderStyle: 'dashed' }}>
+         <Typography variant="body2" color="text.secondary">Хотите подключить собственный SIP-транк? Свяжитесь с поддержкой.</Typography>
+      </Paper>
+    </Box>
   );
 }

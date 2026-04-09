@@ -1,9 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { CreditCard, Wallet, FileText, TrendingUp, Mic, Headphones, Brain, Loader2 } from "lucide-react";
+import { 
+  Box, Typography, Grid2 as Grid, Card, CardContent, CardHeader, 
+  Button, CircularProgress, LinearProgress, Stack, Paper,
+  Avatar, Chip
+} from "@mui/material";
+import { 
+  AccountBalanceWallet, TrendingUp, Mic, Headphones, 
+  Psychology, Description, ReceiptLong, LocalAtm
+} from "@mui/icons-material";
 import { supabase } from "@/lib/supabase";
 
 export default function BillingPage() {
@@ -46,110 +52,111 @@ export default function BillingPage() {
   }, []);
 
   if (loading) {
-     return <div className="h-full flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+        <CircularProgress />
+      </Box>
+    );
   }
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl w-full mx-auto pb-20">
-      <div className="flex items-center justify-between border-b pb-6">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">Финансы и Расходы</h1>
-          <p className="text-sm text-muted-foreground mt-1 text-balance">Статистика затрат на основе тарифов Yandex Cloud в реальном времени.</p>
-        </div>
-        <Button className="shadow-lg shadow-primary/20"><Wallet className="mr-2 h-4 w-4"/> Пополнить баланс</Button>
-      </div>
+    <Box sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 1000, mx: 'auto', width: '100%' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid', borderColor: 'divider', pb: 4 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 900, tracking: -0.5 }}>Финансы и Расходы</Typography>
+          <Typography variant="body2" color="text.secondary">Статистика затрат на основе тарифов Yandex Cloud в реальном времени.</Typography>
+        </Box>
+        <Button variant="contained" size="large" startIcon={<AccountBalanceWallet />} sx={{ boxShadow: (theme) => `0 4px 14px 0 ${theme.palette.primary.main}40` }}>
+          Пополнить баланс
+        </Button>
+      </Box>
 
-      <div className="grid gap-6 md:grid-cols-3">
-        <Card className="border-border/60 shadow-sm bg-gradient-to-br from-primary/5 to-transparent">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Итого потрачено</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-4xl font-bold font-mono text-foreground">{stats.totalCost.toFixed(2)} ₽</div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs font-medium text-emerald-600">
-              <TrendingUp className="w-3 h-3" />
-              За все время ({stats.count} сессий)
-            </div>
-          </CardContent>
-        </Card>
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4, bgcolor: 'action.hover', position: 'relative', overflow: 'hidden' }}>
+            <Box sx={{ position: 'absolute', top: -10, right: -10, opacity: 0.1 }}><TrendingUp sx={{ fontSize: 100 }} /></Box>
+            <CardContent>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1.5 }}>Итого потрачено</Typography>
+              <Typography variant="h3" sx={{ fontWeight: 900, fontFamily: 'monospace', my: 1 }}>{stats.totalCost.toFixed(2)} ₽</Typography>
+              <Chip label={`За все время (${stats.count} сессий)`} size="small" color="success" variant="outlined" icon={<TrendingUp />} sx={{ fontWeight: 600 }} />
+            </CardContent>
+          </Card>
+        </Grid>
         
-        <Card className="border-border/60 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Минуты общения</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold font-mono text-foreground">{(stats.totalMinutes / 60).toFixed(1)} <span className="text-lg font-normal text-muted-foreground">мин</span></div>
-            <p className="text-xs text-muted-foreground mt-2 leading-relaxed">Средняя длительность звонка: {stats.count > 0 ? (stats.totalMinutes / stats.count).toFixed(0) : 0} сек.</p>
-          </CardContent>
-        </Card>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4 }}>
+            <CardContent>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1.5 }}>Минуты общения</Typography>
+              <Typography variant="h3" sx={{ fontWeight: 900, fontFamily: 'monospace', my: 1 }}>
+                {(stats.totalMinutes / 60).toFixed(1)} <Typography component="span" variant="h6" color="text.secondary" sx={{ fontWeight: 400 }}>мин</Typography>
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Средняя длительность: {stats.count > 0 ? (stats.totalMinutes / stats.count).toFixed(0) : 0} сек.
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
 
-        <Card className="border-border/60 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Баланс воркспейса</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold font-mono text-foreground">0.00 ₽</div>
-            <p className="text-xs text-amber-600 font-medium mt-2 bg-amber-500/10 px-2 py-0.5 rounded-full inline-block border border-amber-500/20">Нужно пополнить счёт</p>
-          </CardContent>
-        </Card>
-      </div>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4 }}>
+            <CardContent>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 1.5 }}>Баланс воркспейса</Typography>
+              <Typography variant="h3" sx={{ fontWeight: 900, fontFamily: 'monospace', my: 1 }}>0.00 ₽</Typography>
+              <Chip label="Нужно пополнить счёт" size="small" color="warning" variant="filled" sx={{ fontWeight: 700 }} />
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card className="border-border/60 shadow-sm col-span-1">
-          <CardHeader>
-            <CardTitle className="text-lg">Детализация ресурсов</CardTitle>
-            <CardDescription>Распределение затрат по технологиям</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2"><Mic className="w-4 h-4 text-blue-500" /> <span>STT (Распознавание)</span></div>
-                <span className="font-mono">{(stats.totalMinutes / 60 * 1.1).toFixed(2)} ₽</span>
-              </div>
-              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500 w-[25%]" />
-              </div>
-              <p className="text-[10px] text-muted-foreground">1.10 ₽ / мин (Яндекс SpeechKit v3)</p>
-            </div>
+      <Grid container spacing={4}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4 }}>
+            <CardHeader title="Детализация ресурсов" titleTypographyProps={{ variant: 'h6', sx: { fontWeight: 700 } }} subheader="Распределение затрат по технологиям" />
+            <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Mic color="primary" fontSize="small" /> <Typography variant="body2" sx={{ fontWeight: 600 }}>STT (Распознавание)</Typography></Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{(stats.totalMinutes / 60 * 1.1).toFixed(2)} ₽</Typography>
+                </Box>
+                <LinearProgress variant="determinate" value={25} sx={{ height: 8, borderRadius: 4 }} />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>1.10 ₽ / мин (Яндекс SpeechKit v3)</Typography>
+              </Box>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2"><Headphones className="w-4 h-4 text-purple-500" /> <span>TTS (Синтез речи)</span></div>
-                <span className="font-mono">{(stats.totalChars * 0.0003).toFixed(2)} ₽</span>
-              </div>
-              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                <div className="h-full bg-purple-500 w-[40%]" />
-              </div>
-              <p className="text-[10px] text-muted-foreground">300 ₽ / 1 млн символов (SynthesizeREST)</p>
-            </div>
+              <Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Headphones color="secondary" fontSize="small" /> <Typography variant="body2" sx={{ fontWeight: 600 }}>TTS (Синтез речи)</Typography></Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{(stats.totalChars * 0.0003).toFixed(2)} ₽</Typography>
+                </Box>
+                <LinearProgress variant="determinate" color="secondary" value={40} sx={{ height: 8, borderRadius: 4 }} />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>300 ₽ / 1 млн символов (SynthesizeREST)</Typography>
+              </Box>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2"><Brain className="w-4 h-4 text-emerald-500" /> <span>LLM (YandexGPT)</span></div>
-                <span className="font-mono">{(stats.totalTokens * 0.0001).toFixed(2)} ₽</span>
-              </div>
-              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-500 w-[35%]" />
-              </div>
-              <p className="text-[10px] text-muted-foreground">100-1200 ₽ / 1 млн токенов (Lite/Pro)</p>
-            </div>
-          </CardContent>
-        </Card>
+              <Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Psychology color="success" fontSize="small" /> <Typography variant="body2" sx={{ fontWeight: 600 }}>LLM (YandexGPT)</Typography></Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{(stats.totalTokens * 0.0001).toFixed(2)} ₽</Typography>
+                </Box>
+                <LinearProgress variant="determinate" color="success" value={35} sx={{ height: 8, borderRadius: 4 }} />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>100-1200 ₽ / 1 млн токенов (Lite/Pro)</Typography>
+              </Box>
+            </CardContent>
+          </Card>
+        </Grid>
 
-        <Card className="border-border/60 shadow-sm col-span-1">
-          <CardHeader>
-            <CardTitle className="text-lg">История пополнений</CardTitle>
-            <CardDescription>Платежи и счета-фактуры</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center justify-center py-10 opacity-50 space-y-4">
-             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center">
-                <FileText className="w-8 h-8 text-muted-foreground" />
-             </div>
-             <p className="text-xs text-muted-foreground text-center">История транзакций пока пуста.<br/>Пополните баланс для активации SIP-линий.</p>
-             <Button variant="outline" size="sm" className="h-8 text-[10px]">Скачать отчет (.pdf)</Button>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <CardHeader title="История пополнений" titleTypographyProps={{ variant: 'h6', sx: { fontWeight: 700 } }} subheader="Платежи и счета-фактуры" />
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.3, textAlign: 'center', p: 4 }}>
+               <Avatar sx={{ width: 64, height: 64, bgcolor: 'action.hover', mb: 2 }}>
+                  <ReceiptLong fontSize="large" color="action" />
+               </Avatar>
+               <Typography variant="body2" sx={{ fontWeight: 600 }}>История транзакций пока пуста</Typography>
+               <Typography variant="caption" color="text.secondary" sx={{ mb: 3 }}>Пополните баланс для активации SIP-линий.</Typography>
+               <Button variant="outlined" size="small" startIcon={<Description />}>Скачать отчет (.pdf)</Button>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
   );
 }

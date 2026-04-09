@@ -1,38 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  BarChart,
-  Bot,
-  BookOpen,
-  PhoneCall,
-  Phone,
-  CreditCard,
-  Settings,
-  Plug,
-  CircleUser,
-  LogOut
-} from "lucide-react";
-import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
+import { 
+  Box, Drawer, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Tooltip,
+  IconButton, Avatar, Typography 
+} from '@mui/material';
+import { 
+  MenuOpen, ChevronRight, Dashboard as DashboardIcon, SmartToy, LibraryBooks,
+  History, Phone, Payment, Extension, Settings as SettingsIcon, Logout 
+} from '@mui/icons-material';
 
-const navigation = [
-  { name: "Дашборд", href: "/", icon: BarChart },
-  { name: "Ассистенты", href: "/assistants", icon: Bot },
-  { name: "База Знаний", href: "/knowledge", icon: BookOpen },
-  { name: "История звонков", href: "/logs", icon: PhoneCall },
-  { name: "Номера телефонов", href: "/numbers", icon: Phone },
-  { name: "Биллинг", href: "/billing", icon: CreditCard },
-  { name: "Интеграции", href: "/integrations", icon: Plug },
-  { name: "Настройки", href: "/settings", icon: Settings },
+const DRAWER_WIDTH_EXPANDED = 260;
+const DRAWER_WIDTH_COLLAPSED = 65;
+
+const MENU_ITEMS = [
+  { id: 'dashboard', label: 'Дашборд', icon: <DashboardIcon />, href: '/' },
+  { id: 'assistants', label: 'Ассистенты', icon: <SmartToy />, href: '/assistants' },
+  { id: 'knowledge', label: 'База Знаний', icon: <LibraryBooks />, href: '/knowledge' },
+  { id: 'history', label: 'История звонков', icon: <History />, href: '/logs' },
+  { id: 'phones', label: 'Номера телефонов', icon: <Phone />, href: '/numbers' },
+  { id: 'billing', label: 'Биллинг', icon: <Payment />, href: '/billing' },
+  { id: 'integrations', label: 'Интеграции', icon: <Extension />, href: '/integrations' },
+  { id: 'settings', label: 'Настройки', icon: <SettingsIcon />, href: '/settings' },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
   const [email, setEmail] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(true);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -46,54 +44,109 @@ export function Sidebar() {
     await supabase.auth.signOut();
   };
 
-  return (
-    <div className="flex h-full w-64 flex-col border-r border-border bg-[#FAFAFA] text-foreground shrink-0 z-10">
-      <div className="flex h-14 items-center border-b border-border px-4 lg:h-[60px] lg:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold">
-          <div className="flex bg-primary p-1 rounded-md">
-            <Bot className="h-5 w-5 text-primary-foreground" />
-          </div>
-          <span className="text-lg tracking-tight">AI Ассистент</span>
-        </Link>
-      </div>
-      <div className="flex-1 overflow-auto py-4">
-        <nav className="grid items-start px-2 text-sm font-medium lg:px-4 gap-1">
-          {navigation.map((item) => {
-            const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const isReallyActive = item.href === '/' ? pathname === '/' : isActive;
+  const toggleDrawer = () => setDrawerOpen(!drawerOpen);
 
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 transition-all text-sm font-medium",
-                  isReallyActive ? "bg-muted text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                )}
-              >
-                <item.icon className="h-4 w-4" />
-                {item.name}
-              </Link>
-            )
-          })}
-        </nav>
-      </div>
-      <div className="border-t border-border p-4 mt-auto">
-        <div className="flex items-center gap-3 px-2 py-2 mb-2 rounded-lg bg-muted/30 border border-border">
-          <CircleUser className="h-8 w-8 text-muted-foreground" />
-          <div className="flex flex-col flex-1 min-w-0">
-            <span className="text-xs font-medium text-foreground truncate">{email || "Загрузка..."}</span>
-            <span className="text-[10px] text-muted-foreground">Мой аккаунт</span>
-          </div>
-        </div>
-        <button 
-          onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors"
-        >
-          <LogOut className="h-4 w-4" />
-          Выйти
-        </button>
-      </div>
-    </div>
+  return (
+    <Drawer
+      variant="permanent"
+      open={drawerOpen}
+      sx={{
+        width: drawerOpen ? DRAWER_WIDTH_EXPANDED : DRAWER_WIDTH_COLLAPSED,
+        flexShrink: 0,
+        whiteSpace: 'nowrap',
+        transition: (theme) => theme.transitions.create('width', {
+          easing: theme.transitions.easing.sharp,
+          duration: theme.transitions.duration.enteringScreen,
+        }),
+        '& .MuiDrawer-paper': {
+          position: 'static',
+          height: '100%',
+          width: drawerOpen ? DRAWER_WIDTH_EXPANDED : DRAWER_WIDTH_COLLAPSED,
+          transition: (theme) => theme.transitions.create('width', {
+            easing: theme.transitions.easing.sharp,
+            duration: theme.transitions.duration.enteringScreen,
+          }),
+          overflowX: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+        },
+      }}
+    >
+      <Box sx={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: drawerOpen ? 'space-between' : 'center', px: drawerOpen ? 2 : 0, borderBottom: '1px solid', borderColor: 'divider' }}>
+        {drawerOpen && (
+          <Typography variant="h6" sx={{ fontWeight: 800, color: 'primary.main', letterSpacing: 1 }}>
+            VOICE<span style={{color: '#f8fafc'}}>AI</span>
+          </Typography>
+        )}
+        <IconButton onClick={toggleDrawer} size="small">
+          {drawerOpen ? <MenuOpen /> : <ChevronRight />}
+        </IconButton>
+      </Box>
+
+      <List sx={{ pt: 2, px: drawerOpen ? 2 : 1 }}>
+        {MENU_ITEMS.map((item) => {
+          const isActive = item.href === '/' ? pathname === '/' : pathname.startsWith(`${item.href}`);
+          
+          const ListItemContent = (
+            <ListItemButton
+              component={Link}
+              href={item.href}
+              selected={isActive}
+              sx={{
+                minHeight: 44,
+                borderRadius: 2,
+                justifyContent: drawerOpen ? 'initial' : 'center',
+                px: 2.5,
+                mb: 0.5,
+                color: isActive ? 'primary.main' : 'text.secondary',
+                bgcolor: isActive ? 'rgba(99, 102, 241, 0.08)' : 'transparent',
+                '&:hover': {
+                  bgcolor: isActive ? 'rgba(99, 102, 241, 0.12)' : 'rgba(255,255,255, 0.04)',
+                }
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 0, mr: drawerOpen ? 2 : 'auto', justifyContent: 'center', color: 'inherit' }}>
+                {item.icon}
+              </ListItemIcon>
+              {drawerOpen && (
+                <ListItemText 
+                  primary={item.label} 
+                  slotProps={{ primary: { sx: { fontSize: '0.875rem', fontWeight: isActive ? 600 : 500 } } }}
+                />
+              )}
+            </ListItemButton>
+          );
+
+          return (
+            <ListItem key={item.id} disablePadding sx={{ display: 'block' }}>
+              {!drawerOpen ? (
+                <Tooltip title={item.label} placement="right" arrow>
+                  {ListItemContent}
+                </Tooltip>
+              ) : ListItemContent}
+            </ListItem>
+          );
+        })}
+      </List>
+
+      <Box sx={{ mt: 'auto', p: drawerOpen ? 2 : 1, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: drawerOpen ? 1.5 : 0, justifyContent: 'center' }}>
+        <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.dark', fontSize: '0.875rem', fontWeight: 600 }}>
+          {email ? email.substring(0,2).toUpperCase() : 'U'}
+        </Avatar>
+        {drawerOpen && (
+          <>
+            <Box sx={{ flex: 1, overflow: 'hidden' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden' }}>Мой аккаунт</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                {email || "Загрузка..."}
+              </Typography>
+            </Box>
+            <IconButton onClick={handleLogout} size="small" color="error">
+              <Logout fontSize="small" />
+            </IconButton>
+          </>
+        )}
+      </Box>
+    </Drawer>
   );
 }

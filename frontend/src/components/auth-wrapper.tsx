@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Bot, Loader2 } from "lucide-react";
+import { 
+  Box, Card, CardContent, CardHeader, Typography, 
+  Button, TextField, CircularProgress, Alert, Avatar, Stack
+} from "@mui/material";
+import { SmartToy } from "@mui/icons-material";
 
 export function AuthWrapper({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<any>(null);
@@ -35,7 +35,6 @@ export function AuthWrapper({ children }: { children: React.ReactNode }) {
     setIsSubmitting(true);
     setError("");
 
-    // Юзерский хак: если вбиваем просто "admin" и "admin", то подменяем на зарегистрированного в базе юзера
     const finalEmail = email.trim() === "admin" ? "admin@admin.com" : email;
     const finalPassword = password === "admin" ? "admin123" : password;
 
@@ -53,67 +52,72 @@ export function AuthWrapper({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="h-screen w-full flex items-center justify-center bg-muted/20">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
+      <Box sx={{ h: '100vh', w: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.default' }}>
+        <CircularProgress />
+      </Box>
     );
   }
 
   if (!session) {
     return (
-      <div className="h-screen w-full flex items-center justify-center bg-muted/20 p-4 relative overflow-hidden">
-        {/* Красивый декоративный блик на заднем фоне */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/20 blur-[100px] rounded-full point-events-none" />
+      <Box sx={{ 
+        height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', 
+        bgcolor: 'background.default', p: 2, position: 'relative', overflow: 'hidden' 
+      }}>
+        {/* Decorative Glow */}
+        <Box sx={{ 
+          position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+          width: 600, height: 600, bgcolor: 'primary.main', opacity: 0.05, filter: 'blur(100px)', borderRadius: '50%', pointerEvents: 'none'
+        }} />
         
-        <Card className="w-full max-w-sm relative z-10 shadow-xl border-primary/20">
-          <CardHeader className="space-y-1 text-center pb-8">
-            <div className="mx-auto bg-primary w-12 h-12 flex items-center justify-center rounded-xl mb-4 shadow-sm">
-              <Bot className="h-6 w-6 text-primary-foreground" />
-            </div>
-            <CardTitle className="text-2xl tracking-tight">Вход в панель</CardTitle>
-            <CardDescription>
-              Введите данные для доступа к настройкам ИИ-ассистентов
-            </CardDescription>
-          </CardHeader>
-          <form onSubmit={handleLogin}>
-            <CardContent className="space-y-4">
-              {error && (
-                <div className="bg-destructive/15 text-destructive text-sm p-3 rounded-md text-center font-medium">
-                  {error}
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="email">Логин</Label>
-                <Input 
-                  id="email" 
-                  autoFocus
-                  className="h-11 font-mono text-center"
+        <Card variant="outlined" sx={{ width: '100%', maxWidth: 400, position: 'relative', zIndex: 1, borderRadius: 4, boxShadow: 10 }}>
+          <Box sx={{ pt: 4, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+            <Avatar sx={{ width: 64, height: 64, bgcolor: 'primary.main', mb: 2, boxShadow: 4 }}>
+              <SmartToy sx={{ fontSize: 32 }} />
+            </Avatar>
+            <Typography variant="h5" sx={{ fontWeight: 900 }}>Вход в панель</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              Введите данные для доступа к настройкам
+            </Typography>
+          </Box>
+          
+          <Box component="form" onSubmit={handleLogin} sx={{ p: 4 }}>
+            {error && (
+              <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>
+            )}
+            <Stack spacing={3}>
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase', mb: 1, display: 'block' }}>Логин</Typography>
+                <TextField 
+                  fullWidth size="small"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  autoFocus
+                  sx={{ '& .MuiInputBase-input': { textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 } }}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Пароль</Label>
-                <Input 
-                  id="password" 
-                  type="password"
-                  className="h-11 font-mono text-center"
+              </Box>
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase', mb: 1, display: 'block' }}>Пароль</Typography>
+                <TextField 
+                  fullWidth size="small" type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  sx={{ '& .MuiInputBase-input': { textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 } }}
                 />
-              </div>
-            </CardContent>
-            <CardFooter>
-              <Button type="submit" className="w-full h-11 text-base font-medium shadow-sm transition-all hover:shadow" disabled={isSubmitting}>
-                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Войти"}
+              </Box>
+              <Button 
+                fullWidth variant="contained" type="submit" size="large" 
+                disabled={isSubmitting} sx={{ py: 1.5, fontWeight: 700, mt: 2 }}
+              >
+                {isSubmitting ? <CircularProgress size={24} color="inherit" /> : "Войти"}
               </Button>
-            </CardFooter>
-          </form>
+            </Stack>
+          </Box>
         </Card>
-      </div>
+      </Box>
     );
   }
 
-  // Если сессия есть, рендерим весь дашборд (Sidebar, Header и тд)
   return <>{children}</>;
 }
+

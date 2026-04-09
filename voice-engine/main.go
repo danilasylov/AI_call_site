@@ -16,6 +16,7 @@ import (
 	"voice-engine/internal/supabase"
 	"voice-engine/internal/yandex"
 
+	"github.com/joho/godotenv"
 	"github.com/gorilla/websocket"
 	"github.com/yandex-cloud/go-genproto/yandex/cloud/ai/stt/v3"
 )
@@ -81,7 +82,10 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 	var config AssistantConfig
 	json.Unmarshal(firstMsg, &config)
 	if config.FolderID == "" {
-		config.FolderID = "b1gt9ear1kuib5fkbumb"
+		config.FolderID = os.Getenv("YANDEX_FOLDER_ID")
+		if config.FolderID == "" {
+			config.FolderID = "b1gt9ear1kuib5fkbumb" // Фоллбэк если совсем ничего нет
+		}
 	}
 	if config.ApiKey == "" {
 		config.ApiKey = os.Getenv("YANDEX_API_KEY")
@@ -604,7 +608,7 @@ func handleVectorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiKey := os.Getenv("YANDEX_API_KEY")
-	folderID := "b1gt9ear1kuib5fkbumb"
+	folderID := os.Getenv("YANDEX_FOLDER_ID")
 	supabaseUrl := os.Getenv("SUPABASE_URL")
 	supabaseKey := os.Getenv("SUPABASE_KEY")
 
@@ -624,6 +628,12 @@ func handleVectorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// Загружаем .env файл
+	err := godotenv.Load()
+	if err != nil {
+		log.Println("Предупреждение: .env файл не найден, используются системные переменные")
+	}
+
 	http.HandleFunc("/ws/test-assistant", handleTestCall)
 	http.HandleFunc("/api/vectorize", handleVectorize)
 	log.Println("Voice Engine running on :8080")

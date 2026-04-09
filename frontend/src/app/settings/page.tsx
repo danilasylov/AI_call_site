@@ -1,49 +1,73 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Shield, User } from "lucide-react";
+"use client";
+
+import { 
+  Box, Typography, Grid2 as Grid, Card, CardContent, CardHeader, 
+  Button, TextField, Divider, Paper, Avatar 
+} from "@mui/material";
+import { Person, Security, Save, DeleteForever } from "@mui/icons-material";
 
 export default function SettingsPage() {
   return (
-    <div className="flex flex-col gap-6 w-full max-w-4xl mx-auto">
-      <div className="flex items-center justify-between border-b pb-4">
-        <h1 className="text-2xl font-bold tracking-tight">Настройки аккаунта</h1>
-      </div>
+    <Box sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 900, mx: 'auto', width: '100%' }}>
+      <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', pb: 3 }}>
+        <Typography variant="h5" sx={{ fontWeight: 700 }}>Настройки аккаунта</Typography>
+      </Box>
 
-      <div className="grid gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center"><User className="mr-2 h-5 w-5"/> Профиль</CardTitle>
-            <CardDescription>Основная информация о вашем аккаунте</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Имя</Label>
-                <Input defaultValue="Иван Иванов" />
-              </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input defaultValue="admin@company.com" disabled />
-              </div>
-            </div>
-            <Button>Сохранить изменения</Button>
-          </CardContent>
-        </Card>
+      <Grid container spacing={4}>
+        <Grid size={{ xs: 12 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4 }}>
+            <CardHeader 
+              sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'action.hover' }}
+              title={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Person color="primary" />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Профиль</Typography>
+                </Box>
+              }
+              subheader="Основная информация о вашем аккаунте"
+            />
+            <CardContent sx={{ p: 4 }}>
+              <Grid container spacing={3}>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', mb: 1, display: 'block' }}>Имя</Typography>
+                    <TextField fullWidth size="small" defaultValue="Иван Иванов" />
+                  </Box>
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', mb: 1, display: 'block' }}>Email</Typography>
+                    <TextField fullWidth size="small" defaultValue="admin@company.com" disabled />
+                  </Box>
+                </Grid>
+              </Grid>
+              <Box sx={{ mt: 4 }}>
+                <Button variant="contained" startIcon={<Save />}>Сохранить изменения</Button>
+              </Box>
+            </CardContent>
+          </Card>
+        </Grid>
 
-        <Card className="border-red-200">
-          <CardHeader>
-            <CardTitle className="flex items-center text-red-600"><Shield className="mr-2 h-5 w-5"/> Опасная зона</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground mb-4">
-              Удаление аккаунта приведет к безвозвратной потере всех ИИ-ассистентов, истории звонков и базы знаний.
-            </p>
-            <Button variant="destructive">Удалить аккаунт</Button>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+        <Grid size={{ xs: 12 }}>
+          <Card variant="outlined" sx={{ borderRadius: 4, borderColor: 'error.light' }}>
+            <CardHeader 
+              title={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Security color="error" />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: 'error.main' }}>Опасная зона</Typography>
+                </Box>
+              }
+            />
+            <Divider />
+            <CardContent sx={{ p: 4 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                Удаление аккаунта приведет к безвозвратной потере всех ИИ-ассистентов, истории звонков и базы знаний.
+              </Typography>
+              <Button variant="outlined" color="error" startIcon={<DeleteForever />}>Удалить аккаунт</Button>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
   );
 }

@@ -2,24 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+  Box, Typography, Button, Paper, Table, TableBody, TableCell, 
+  TableContainer, TableHead, TableRow, Chip, Drawer, IconButton,
+  Stack, CircularProgress, Divider, Grid2 as Grid
+} from "@mui/material";
 import { 
-  Sheet, 
-  SheetContent, 
-  SheetDescription, 
-  SheetTitle, 
-  SheetTrigger 
-} from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
-import { Play, Phone, CalendarDays, Clock, RussianRuble, Loader2, Info } from "lucide-react";
-import { ScrollArea } from "@/components/ui/scroll-area";
+  FileDownload, Close, History, AccessTime, AttachMoney, 
+  InfoOutlined, AssignmentOutlined 
+} from "@mui/icons-material";
 import { supabase } from "@/lib/supabase";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -27,6 +17,7 @@ import { ru } from "date-fns/locale";
 export default function CallLogsPage() {
   const [calls, setCalls] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedCall, setSelectedCall] = useState<any | null>(null);
 
   useEffect(() => {
     async function loadCalls() {
@@ -57,114 +48,155 @@ export default function CallLogsPage() {
   };
 
   if (loading) {
-    return <div className="h-full flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+        <CircularProgress />
+      </Box>
+    );
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">История звонков</h1>
-        <Button variant="outline" size="sm" className="hidden sm:flex">Экспорт в CSV</Button>
-      </div>
+    <Box sx={{ p: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="h5" sx={{ fontWeight: 700 }}>История звонков</Typography>
+        <Button variant="outlined" startIcon={<FileDownload />} size="small">CSV Экспорт</Button>
+      </Box>
 
-      <div className="rounded-xl border border-border/60 bg-card overflow-hidden shadow-sm">
-        <Table>
-          <TableHeader className="bg-muted/30">
+      <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
+        <Table sx={{ minWidth: 650 }}>
+          <TableHead sx={{ bgcolor: 'action.hover' }}>
             <TableRow>
-              <TableHead className="font-semibold px-6">Тип / Номер</TableHead>
-              <TableHead className="font-semibold">Дата и время</TableHead>
-              <TableHead className="font-semibold">Ассистент</TableHead>
-              <TableHead className="font-semibold">Длительность</TableHead>
-              <TableHead className="font-semibold">Стоимость</TableHead>
-              <TableHead className="font-semibold">Статус</TableHead>
-              <TableHead className="text-right px-6 font-semibold">Действие</TableHead>
+              <TableCell sx={{ fontWeight: 700 }}>Тип / Номер</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Дата и время</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Ассистент</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Длительность</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Стоимость</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Статус</TableCell>
+              <TableCell align="right" sx={{ fontWeight: 700 }}>Действие</TableCell>
             </TableRow>
-          </TableHeader>
+          </TableHead>
           <TableBody>
             {calls.length === 0 ? (
-               <TableRow>
-                 <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">Звонков пока нет</TableCell>
-               </TableRow>
+              <TableRow>
+                <TableCell colSpan={7} align="center" sx={{ py: 8 }}>
+                  <Typography variant="body2" color="text.secondary">Звонков пока нет</Typography>
+                </TableCell>
+              </TableRow>
             ) : (
               calls.map((call) => (
-                <TableRow key={call.id} className="hover:bg-muted/10 transition-colors">
-                  <TableCell className="px-6">
-                    <div className="flex flex-col">
-                      <span className="font-medium text-foreground">
+                <TableRow key={call.id} sx={{ '&:hover': { bgcolor: 'action.selected' }, transition: 'background-color 0.2s' }}>
+                  <TableCell>
+                    <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {call.call_type === 'test' ? 'Браузерный тест' : (call.phone || 'Входящий')}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground uppercase">{call.call_type}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground whitespace-nowrap">
-                    {format(new Date(call.created_at), "d MMM, HH:mm", { locale: ru })}
-                  </TableCell>
-                  <TableCell className="font-medium">{call.assistants?.name || 'Удален'}</TableCell>
-                  <TableCell className="font-mono text-xs">{formatDuration(call.duration_seconds || 0)}</TableCell>
-                  <TableCell className="font-mono text-emerald-600 font-bold whitespace-nowrap">
-                    {Number(call.cost || 0).toFixed(2)} ₽
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', fontSize: 9, letterSpacing: 0.5 }}>
+                        {call.call_type}
+                      </Typography>
+                    </Box>
                   </TableCell>
                   <TableCell>
-                    <Badge 
-                      variant="outline"
-                      className={cn(
-                        "rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide uppercase",
-                        call.status === "completed" || call.status === "success" 
-                          ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" 
-                          : "bg-amber-500/10 text-amber-600 border-amber-500/20"
-                      )}
-                    >
-                      {call.status}
-                    </Badge>
+                    <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                      {format(new Date(call.created_at), "d MMM, HH:mm", { locale: ru })}
+                    </Typography>
                   </TableCell>
-                  <TableCell className="text-right px-6">
-                    <Sheet>
-                      <SheetTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-[11px] font-bold uppercase tracking-wider text-primary hover:bg-primary/5 h-8 px-3 transition-colors cursor-pointer">
-                        Протокол
-                      </SheetTrigger>
-                      <SheetContent className="w-full sm:max-w-[500px] p-0 flex flex-col h-full bg-background/95 backdrop-blur-md">
-                        <div className="p-6 border-b shrink-0 bg-muted/10">
-                          <SheetTitle className="text-xl">Детали сессии</SheetTitle>
-                          <SheetDescription className="text-xs text-muted-foreground mt-1">
-                            {format(new Date(call.created_at), "PPPP, HH:mm", { locale: ru })}
-                          </SheetDescription>
-                          <div className="grid grid-cols-2 gap-4 mt-6">
-                             <div className="space-y-1 bg-background/50 p-3 rounded-xl border border-border/40">
-                               <div className="flex items-center text-[10px] uppercase font-bold text-muted-foreground/70 tracking-widest"><Clock className="mr-2 h-3.5 w-3.5 text-primary"/> Время</div>
-                               <div className="font-mono text-sm">{formatDuration(call.duration_seconds || 0)}</div>
-                             </div>
-                             <div className="space-y-1 bg-background/50 p-3 rounded-xl border border-border/40">
-                               <div className="flex items-center text-[10px] uppercase font-bold text-muted-foreground/70 tracking-widest"><RussianRuble className="mr-2 h-3.5 w-3.5 text-emerald-500"/> Расход</div>
-                               <div className="font-mono text-sm text-emerald-600 font-bold">{Number(call.cost || 0).toFixed(2)} ₽</div>
-                             </div>
-                             <div className="col-span-2 space-y-1 bg-background/50 p-3 rounded-xl border border-border/40">
-                               <div className="flex items-center text-[10px] uppercase font-bold text-muted-foreground/70 tracking-widest"><Info className="mr-2 h-3.5 w-3.5 text-blue-500"/> Анализ ИИ</div>
-                               <div className="text-xs leading-relaxed italic text-foreground/80 mt-1">{call.analysis || "Анализ не проводился"}</div>
-                             </div>
-                          </div>
-                        </div>
-
-                        <ScrollArea className="flex-1 p-6">
-                          <div className="space-y-4">
-                            <h4 className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest mb-4">Транскрипт разговора</h4>
-                            <div className="whitespace-pre-wrap font-mono text-xs leading-loose p-4 bg-muted/20 rounded-xl border border-border/30">
-                              {call.transcript || "Нет данных транскрипции."}
-                            </div>
-                          </div>
-                        </ScrollArea>
-                      </SheetContent>
-                    </Sheet>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>{call.assistants?.name || 'Удален'}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{formatDuration(call.duration_seconds || 0)}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }} color="success.main">
+                      {Number(call.cost || 0).toFixed(2)} ₽
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip 
+                      label={call.status} 
+                      size="small" 
+                      variant="outlined"
+                      sx={{ 
+                        fontSize: 10, fontWeight: 700, textTransform: 'uppercase',
+                        color: (call.status === 'completed' || call.status === 'success') ? 'success.main' : 'warning.main',
+                        borderColor: (call.status === 'completed' || call.status === 'success') ? 'success.light' : 'warning.light'
+                      }}
+                    />
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button 
+                      size="small" 
+                      onClick={() => setSelectedCall(call)}
+                      sx={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}
+                    >
+                      Протокол
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))
             )}
           </TableBody>
         </Table>
-      </div>
-    </div>
-  );
-}
+      </TableContainer>
 
-function cn(...classes: any[]) {
-  return classes.filter(Boolean).join(' ');
+      <Drawer
+        anchor="right"
+        open={!!selectedCall}
+        onClose={() => setSelectedCall(null)}
+        PaperProps={{ sx: { width: { xs: '100%', sm: 500 }, bgcolor: 'background.paper', backgroundImage: 'none' } }}
+      >
+        {selectedCall && (
+          <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ p: 4, bgcolor: 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>Детали сессии</Typography>
+                <IconButton onClick={() => setSelectedCall(null)} size="small"><Close /></IconButton>
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                {format(new Date(selectedCall.created_at), "PPPP, HH:mm", { locale: ru })}
+              </Typography>
+
+              <Grid container spacing={2} sx={{ mt: 2 }}>
+                <Grid size={{ xs: 6 }}>
+                  <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                    <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 1, textTransform: 'uppercase', fontWeight: 700, color: 'text.secondary', mb: 1 }}>
+                      <AccessTime fontSize="inherit" color="primary" /> Время
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{formatDuration(selectedCall.duration_seconds || 0)}</Typography>
+                  </Paper>
+                </Grid>
+                <Grid size={{ xs: 6 }}>
+                  <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                    <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 1, textTransform: 'uppercase', fontWeight: 700, color: 'text.secondary', mb: 1 }}>
+                      <AttachMoney fontSize="inherit" color="success" /> Расход
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }} color="success.main">{Number(selectedCall.cost || 0).toFixed(2)} ₽</Typography>
+                  </Paper>
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                    <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 1, textTransform: 'uppercase', fontWeight: 700, color: 'text.secondary', mb: 1 }}>
+                      <InfoOutlined fontSize="inherit" color="info" /> Анализ ИИ
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontStyle: 'italic', color: 'text.secondary' }}>
+                      {selectedCall.analysis || "Анализ не проводился"}
+                    </Typography>
+                  </Paper>
+                </Grid>
+              </Grid>
+            </Box>
+
+            <Box sx={{ flex: 1, p: 4, overflowY: 'auto' }}>
+              <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 1, textTransform: 'uppercase', fontWeight: 700, color: 'text.secondary', mb: 2 }}>
+                <AssignmentOutlined fontSize="inherit" /> Транскрипт разговора
+              </Typography>
+              <Paper variant="outlined" sx={{ p: 3, borderRadius: 3, bgcolor: 'background.default', fontFamily: 'monospace', fontSize: 12, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>
+                {selectedCall.transcript || "Нет данных транскрипции."}
+              </Paper>
+            </Box>
+          </Box>
+        )}
+      </Drawer>
+    </Box>
+  );
 }

@@ -1,10 +1,15 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Mic, MicOff, Volume2, X, Loader2, RefreshCcw, Check, Receipt } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { 
+  Dialog, DialogContent, DialogTitle, DialogActions, 
+  Button, IconButton, Typography, Box, CircularProgress, 
+  Divider, Paper, Avatar, Tooltip, Stack, Chip
+} from "@mui/material";
+import { 
+  Mic, MicOff, VolumeUp, Close, Refresh, CheckCircle, Receipt, 
+  GraphicEq, ErrorOutline
+} from "@mui/icons-material";
 import { supabase } from "@/lib/supabase";
 
 interface VoiceTestModalProps {
@@ -16,23 +21,23 @@ interface VoiceTestModalProps {
 
 export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceTestModalProps) {
   const [isRecording, setIsRecording] = useState(false);
-  const [isAutoMode, setIsAutoMode] = useState(true); // Режим беспрерывного диалога
+  const [isAutoMode, setIsAutoMode] = useState(true);
   const [status, setStatus] = useState<"idle" | "listening" | "processing" | "speaking">("idle");
   const [isFinished, setIsFinished] = useState(false);
   const [messages, setMessages] = useState<{ role: "user" | "bot"; text: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [knowledgeContext, setKnowledgeContext] = useState("");
   
   const wsRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Float32Array[]>([]);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
-  
-  // VAD refs (Voice Activity Detection - Noise Gate)
   const silenceStartRef = useRef<number | null>(null);
-  const SILENCE_THRESHOLD = 0.035; // Изменено с 0.015: более высокий порог отсекает фоновые шумы и дыхание
-  const SILENCE_DURATION = 2000; // 2.0 сек тишины для авто-стопа
+  
+  const SILENCE_THRESHOLD = 0.035;
+  const SILENCE_DURATION = 2000;
+  const isProcessingRef = useRef(false);
+  const audioQueueRef = useRef<Blob[]>([]);
+  const isPlayingRef = useRef(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -46,18 +51,16 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
           
           if (data) {
             context = data.map(c => c.content).join("\n\n");
-            setKnowledgeContext(context);
           }
         }
-        connectWebSocket(context);
+        connectWebSocket();
         audioPlayerRef.current = new Audio();
       };
       
       loadAndConnect();
     } else {
       disconnectWebSocket();
-      setKnowledgeContext("");
-      setMessages([]); // Очищаем историю сообщений при закрытии
+      setMessages([]);
       setStatus("idle");
       setIsFinished(false);
     }
@@ -69,7 +72,7 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
     setIsFinished(true);
   };
 
-  const connectWebSocket = (ctxParam?: string) => {
+  const connectWebSocket = () => {
     const ws = new WebSocket("ws://localhost:8080/ws/test-assistant");
     wsRef.current = ws;
     ws.onopen = () => {
@@ -95,7 +98,6 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
         yandex_app_password: assistant.calendar_enabled ? (workspace?.yandex_calendar_password || "") : ""
       }));
       
-      // Автоматически запрашиваем микрофон и начинаем диалог
       startRecording();
     };
     ws.onmessage = async (event) => {
@@ -121,24 +123,20 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
             }
             return [...prev, { role: "bot", text: data.content }];
           });
-        } else if (data.type === "bot_text_finished") {
-           // Оставляем финальный текст
         } else if (data.type === "interrupt") {
-           // Прерывание от пользователя
            audioQueueRef.current = [];
            if (audioPlayerRef.current) {
              audioPlayerRef.current.pause();
              audioPlayerRef.current.src = "";
              isPlayingRef.current = false;
            }
-           setStatus("processing"); // STT еще думает или юзер говорит
+           setStatus("processing");
         } else if (data.type === "error") {
           setError(data.content);
           setStatus("idle");
           isProcessingRef.current = false;
         }
       } else {
-        // Получено аудио (бинарное сообщение)
         const audioBlob = new Blob([event.data], { type: "audio/mpeg" });
         playAudioChunk(audioBlob);
       }
@@ -155,9 +153,8 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
     try {
       if (status === "processing" || status === "speaking" || isProcessingRef.current) return;
       setError(null);
-      isProcessingRef.current = false; // Начинаем запись — сбрасываем замок
+      isProcessingRef.current = false;
       
-      // Разблокировка звука для Сафари
       if (audioPlayerRef.current) {
         audioPlayerRef.current.play().catch(() => {});
         audioPlayerRef.current.pause();
@@ -175,12 +172,9 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
 
       const source = audioContext.createMediaStreamSource(stream);
       const processor = audioContext.createScriptProcessor(4096, 1, 1);
-      audioChunksRef.current = [];
 
       processor.onaudioprocess = (e) => {
         const input = e.inputBuffer.getChannelData(0);
-        
-        // Конвертация в Int16 и отправка чанка
         const int16Buffer = new Int16Array(input.length);
         let maxVolume = 0;
         for (let i = 0; i < input.length; i++) {
@@ -193,7 +187,6 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
           wsRef.current.send(int16Buffer.buffer);
         }
 
-        // VAD: Детектор тишины
         if (maxVolume < SILENCE_THRESHOLD) {
           if (!silenceStartRef.current) silenceStartRef.current = Date.now();
           else if (Date.now() - silenceStartRef.current > SILENCE_DURATION) {
@@ -213,9 +206,6 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
       setError("Микрофон недоступен");
     }
   };
-
-  const audioQueueRef = useRef<Blob[]>([]);
-  const isPlayingRef = useRef(false);
 
   const playAudioChunk = (blob: Blob) => {
     audioQueueRef.current.push(blob);
@@ -246,150 +236,182 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
     }
   };
 
-  const isProcessingRef = useRef(false); // Замок для защиты от дублей
-
-  // ... (предыдущий код) ...
-
   const stopRecording = () => {
     setIsRecording((prev) => {
       if (!prev) return false;
-      
       setStatus("processing");
       silenceStartRef.current = null;
-
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-      }
-
+      if (audioContextRef.current) audioContextRef.current.close().catch(() => {});
+      if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "audio_stop" }));
       }
-
       return false;
     });
   };
 
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[480px] p-0 overflow-hidden bg-background border-none shadow-2xl">
-        {isFinished ? (
-          <div className="px-8 py-16 flex flex-col items-center text-center gap-6 animate-in fade-in zoom-in-95 duration-500">
-            <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center mb-2 shadow-inner">
-              <Check className="w-10 h-10 text-emerald-500" />
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-2xl font-bold tracking-tight">Тест завершен</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed max-w-[320px]">
-                Разговор сохранен в базу данных. Полную детализацию, итоговую стоимость API Яндекса и анализ диалога можно посмотреть в разделе <span className="font-semibold text-foreground">История звонков</span>.
-              </p>
-            </div>
-            
-            <div className="w-full p-4 mt-2 bg-muted/30 rounded-2xl flex items-center gap-3 text-left border">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <Receipt className="w-5 h-5 text-primary" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-xs font-medium">Биллинг сформирован</span>
-                <span className="text-[10px] text-muted-foreground">Дождитесь обновления таблицы логов</span>
-              </div>
-            </div>
+    <Dialog 
+      open={isOpen} 
+      onClose={onClose}
+      maxWidth="xs"
+      fullWidth
+      PaperProps={{
+        sx: {
+          borderRadius: 4,
+          bgcolor: 'background.paper',
+          backgroundImage: 'none',
+        }
+      }}
+    >
+      {isFinished ? (
+        <Box sx={{ px: 4, py: 6, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 3 }}>
+          <Avatar sx={{ width: 80, height: 80, bgcolor: 'success.main', mb: 1, boxShadow: 3 }}>
+            <CheckCircle sx={{ fontSize: 40 }} />
+          </Avatar>
+          <Box>
+            <Typography variant="h5" sx={{ fontWeight: 700 }} gutterBottom>Тест завершен</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 300, mx: 'auto' }}>
+              Разговор сохранен. Полную детализацию, стоимость и анализ можно посмотреть в разделе <b>История звонков</b>.
+            </Typography>
+          </Box>
+          
+          <Paper variant="outlined" sx={{ width: '100%', p: 2, bgcolor: 'background.default', display: 'flex', alignItems: 'center', gap: 2, borderRadius: 3 }}>
+             <Avatar sx={{ bgcolor: 'secondary.main', width: 40, height: 40 }}>
+               <Receipt />
+             </Avatar>
+             <Box sx={{ textAlign: 'left' }}>
+               <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>Биллинг сформирован</Typography>
+               <Typography variant="caption" color="text.secondary">Дождитесь обновления логов</Typography>
+             </Box>
+          </Paper>
 
-            <Button className="w-full mt-4 h-11" onClick={onClose}>
-              Вернуться к настройкам
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DialogHeader className="p-6 pb-2">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <div className={cn("w-2 h-2 rounded-full", isRecording ? "bg-red-500 animate-pulse" : "bg-emerald-500")} />
-                  <DialogTitle>Тест: {assistant?.name}</DialogTitle>
-                </div>
-            <Button 
-              variant="outline" 
-              size="sm" 
-              onClick={() => setIsAutoMode(!isAutoMode)}
-              className={cn("text-[10px] h-7 gap-1.5", isAutoMode ? "bg-emerald-50 text-emerald-600 border-emerald-200" : "opacity-60")}
-            >
-              <RefreshCcw className={cn("w-3 h-3", isAutoMode && "animate-spin-slow")} />
-              {isAutoMode ? "Hands-free: ON" : "Hands-free: OFF"}
-            </Button>
-          </div>
-          <DialogDescription className="text-xs">
-            {isAutoMode ? "Бот будет слушать вас автоматически." : "Нажмите на микрофон, чтобы говорить."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="px-6 py-8 flex flex-col items-center gap-10">
-          <div className="relative flex items-center justify-center w-36 h-36">
-            <div className={cn(
-              "absolute inset-0 rounded-full bg-primary/5 transition-all duration-700",
-              status === "listening" && "animate-[ping_2s_infinite] scale-125 bg-emerald-500/10",
-              status === "speaking" && "animate-pulse scale-110 bg-blue-500/10"
-            )} />
-            
-            <Button
-              onClick={isRecording ? stopRecording : startRecording}
-              size="icon"
-              className={cn(
-                "w-24 h-24 rounded-full shadow-xl transition-all z-10",
-                isRecording ? "bg-red-500 hover:bg-red-600 scale-105" : 
-                (status === "processing" || status === "speaking") ? "bg-muted cursor-not-allowed" : "bg-primary hover:scale-105"
-              )}
-              disabled={status === "processing" || status === "speaking"}
-            >
-              {status === "processing" ? <Loader2 className="w-10 h-10 animate-spin" /> : 
-               isRecording ? <MicOff className="w-10 h-10" /> : <Mic className="w-10 h-10" />}
-            </Button>
-          </div>
-
-          <div className="text-center w-full">
-            <h3 className="text-sm font-bold tracking-tight mb-1">
-              {status === "listening" && "Слушаю вас..."}
-              {status === "processing" && "Думаю..."}
-              {status === "speaking" && "Ассистент говорит..."}
-              {status === "idle" && "Начните диалог"}
-            </h3>
-            {error ? <p className="text-xs text-red-500">{error}</p> : 
-                     <p className="text-[10px] text-muted-foreground uppercase tracking-widest">
-                       {status === "speaking" ? assistant.voice_id : "Yandex Cloud API"}
-                     </p>}
-          </div>
-
-          <div className="w-full h-[220px] overflow-y-auto rounded-2xl bg-muted/30 border p-4 space-y-4 shadow-inner">
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center opacity-30 text-center gap-2">
-                <Volume2 className="w-8 h-8" />
-                <span className="text-[10px] font-medium uppercase tracking-tighter italic">Диалог пуст</span>
-              </div>
-            ) : (
-              messages.map((m, i) => (
-                <div key={i} className={cn("flex flex-col gap-1.5", m.role === "user" ? "items-end" : "items-start")}>
-                  <div className={cn(
-                    "px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed max-w-[90%] shadow-sm",
-                    m.role === "user" ? "bg-primary text-primary-foreground rounded-tr-none" : "bg-card border rounded-tl-none"
-                  )}>
-                    {m.text}
-                  </div>
-                </div>
-              ))
-            )}
-            <div id="dialog-end" />
-          </div>
-        </div>
-
-        <div className="p-4 bg-muted/20 border-t flex justify-center">
-          <Button variant="ghost" onClick={handleFinishTest} size="sm" className="text-xs hover:bg-destructive/10 hover:text-destructive transition-colors">
-            Завершить тест и проверить логи
+          <Button fullWidth variant="contained" size="large" onClick={onClose} sx={{ mt: 2 }}>
+            Вернуться к настройкам
           </Button>
-        </div>
+        </Box>
+      ) : (
+        <>
+          <Box sx={{ p: 3, pb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ 
+                width: 10, height: 10, borderRadius: '50%', 
+                bgcolor: isRecording ? 'error.main' : 'success.main',
+                animation: isRecording ? 'pulse 1.5s infinite' : 'none',
+                '@keyframes pulse': {
+                  '0%': { transform: 'scale(0.95)', boxShadow: '0 0 0 0 rgba(244, 67, 54, 0.7)' },
+                  '70%': { transform: 'scale(1)', boxShadow: '0 0 0 10px rgba(244, 67, 54, 0)' },
+                  '100%': { transform: 'scale(0.95)', boxShadow: '0 0 0 0 rgba(244, 67, 54, 0)' },
+                }
+              }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Тест: {assistant?.name}</Typography>
+            </Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Chip 
+                icon={<Refresh sx={{ fontSize: '14px !important', animation: isAutoMode ? 'spin 3s linear infinite' : 'none', '@keyframes spin': { from: { transform: 'rotate(0deg)' }, to: { transform: 'rotate(360deg)' } } }} />}
+                label={isAutoMode ? "Hands-free: ON" : "Hands-free: OFF"}
+                onClick={() => setIsAutoMode(!isAutoMode)}
+                size="small"
+                color={isAutoMode ? "success" : "default"}
+                variant={isAutoMode ? "filled" : "outlined"}
+                sx={{ fontSize: '0.65rem', fontWeight: 600 }}
+              />
+              <IconButton size="small" onClick={onClose}>
+                <Close fontSize="small" />
+              </IconButton>
+            </Stack>
+          </Box>
+
+          <Box sx={{ px: 3, pb: 4, pt: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+            <Box sx={{ position: 'relative', width: 140, height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Box sx={{ 
+                position: 'absolute', inset: 0, borderRadius: '50%',
+                bgcolor: status === 'listening' ? 'success.main' : status === 'speaking' ? 'primary.main' : 'action.hover',
+                opacity: (status === 'listening' || status === 'speaking') ? 0.1 : 0.05,
+                animation: (status === 'listening' || status === 'speaking') ? 'ping 2s cubic-bezier(0, 0, 0.2, 1) infinite' : 'none',
+                '@keyframes ping': {
+                  '75%, 100%': { transform: 'scale(1.5)', opacity: 0 },
+                }
+              }} />
+              
+              <Button
+                variant="contained"
+                onClick={isRecording ? stopRecording : startRecording}
+                disabled={status === 'processing' || status === 'speaking'}
+                sx={{ 
+                  width: 100, height: 100, borderRadius: '50%',
+                  bgcolor: isRecording ? 'error.main' : 'primary.main',
+                  '&:hover': { bgcolor: isRecording ? 'error.dark' : 'primary.dark' },
+                  boxShadow: 6, zIndex: 1
+                }}
+              >
+                {status === 'processing' ? <CircularProgress size={40} color="inherit" /> : 
+                 isRecording ? <MicOff sx={{ fontSize: 40 }} /> : <Mic sx={{ fontSize: 40 }} />}
+              </Button>
+            </Box>
+
+            <Box sx={{ textAlign: 'center' }}>
+              <Typography variant="body1" sx={{ fontWeight: 700 }}>
+                {status === "listening" && "Слушаю вас..."}
+                {status === "processing" && "Думаю..."}
+                {status === "speaking" && "Ассистент говорит..."}
+                {status === "idle" && "Начните диалог"}
+              </Typography>
+              {error ? (
+                <Typography variant="caption" color="error" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
+                  <ErrorOutline sx={{ fontSize: 14 }} /> {error}
+                </Typography>
+              ) : (
+                <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 1, textTransform: 'uppercase', fontSize: 10 }}>
+                  {status === "speaking" ? assistant.voice_id : "Yandex Cloud API"}
+                </Typography>
+              )}
+            </Box>
+
+            <Box sx={{ 
+              width: '100%', height: 240, overflowY: 'auto', 
+              bgcolor: 'background.default', border: '1px solid', borderColor: 'divider',
+              borderRadius: 3, p: 2, display: 'flex', flexDirection: 'column', gap: 2
+            }}>
+              {messages.length === 0 ? (
+                <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.2, gap: 1 }}>
+                  <GraphicEq sx={{ fontSize: 48 }} />
+                  <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>Диалог пуст</Typography>
+                </Box>
+              ) : (
+                messages.map((m, i) => (
+                  <Box key={i} sx={{ display: 'flex', flexDirection: 'column', alignItems: m.role === 'user' ? 'flex-end' : 'flex-start', gap: 0.5 }}>
+                    <Paper sx={{ 
+                      px: 2, py: 1.5, borderRadius: 3, 
+                      bgcolor: m.role === 'user' ? 'primary.main' : 'background.paper',
+                      color: m.role === 'user' ? 'primary.contrastText' : 'text.primary',
+                      maxWidth: '90%', border: m.role === 'bot' ? '1px solid' : 'none',
+                      borderColor: 'divider', borderTopRightRadius: m.role === 'user' ? 0 : 3,
+                      borderTopLeftRadius: m.role === 'bot' ? 0 : 3,
+                    }}>
+                      <Typography variant="body2">{m.text}</Typography>
+                    </Paper>
+                  </Box>
+                ))
+              )}
+              <div ref={messagesEndRef} />
+            </Box>
+          </Box>
+
+          <Divider />
+          
+          <Box sx={{ p: 2, textAlign: 'center' }}>
+            <Button variant="text" color="inherit" size="small" onClick={handleFinishTest} sx={{ opacity: 0.6, fontSize: '0.75rem', '&:hover': { opacity: 1, color: 'error.main' } }}>
+              Завершить тест и проверить логи
+            </Button>
+          </Box>
         </>
-        )}
-      </DialogContent>
+      )}
     </Dialog>
   );
 }
