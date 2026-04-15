@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -292,21 +293,19 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 				// Помечаем в истории, что команда была (но из финальной истории тоже вырежем)
 			}
 
-			// Прячем от пользователя технические метки (календарь, паузы и т.д.)
-			displayChunk := chunk
-			if strings.Contains(displayChunk, "[[") && strings.Contains(displayChunk, "]]") {
-				// Если чанк содержит целую метку
-				start := strings.Index(displayChunk, "[[")
-				end := strings.Index(displayChunk, "]]") + 2
-				displayChunk = displayChunk[:start] + displayChunk[end:]
-			} else if strings.Contains(displayChunk, "[[") {
-				// Если только начало метки - обрезаем
-				displayChunk = strings.Split(displayChunk, "[[")[0]
-			}
+			// Прячем от пользователя технические метки
+			reDisplay := regexp.MustCompile(`(?i)\[\[.*?\]\]|sil<.*?>|sil\s?\d+|сил\s?\d+|пауза\s?\d+`)
+			displayChunk := reDisplay.ReplaceAllString(chunk, "")
 			
-			wsMu.Lock()
-			conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: displayChunk})
-			wsMu.Unlock()
+			// Если после очистки остался только мусор от скобок
+			displayChunk = strings.ReplaceAll(displayChunk, "[[", "")
+			displayChunk = strings.ReplaceAll(displayChunk, "]]", "")
+			
+			if displayChunk != "" || !strings.Contains(chunk, "[") {
+				wsMu.Lock()
+				conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: displayChunk})
+				wsMu.Unlock()
+			}
 
 			// Если накопилось предложение
 			if strings.ContainsAny(chunk, ".!?\n") {
@@ -324,7 +323,25 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 					if emotion == "" {
 						emotion = "neutral"
 					}
-					audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, sentence, voiceID, speed, emotion)
+
+					// Очистка текста от технических тегов перед синтезом
+					// Удаляем [[...]], sil<...>, sil ... и кириллические варианты "сил 500"
+					reTags := regexp.MustCompile(`(?i)\[\[.*?\]\]|sil<.*?>|sil\s?\d+|сил\s?\d+|пауза\s?\d+`)
+					cleanSentence := reTags.ReplaceAllString(sentence, "")
+					
+					// Дополнительно удаляем остатки скобок, если они просочились
+					cleanSentence = strings.ReplaceAll(cleanSentence, "[[", "")
+					cleanSentence = strings.ReplaceAll(cleanSentence, "]]", "")
+					
+					cleanSentence = strings.TrimSpace(cleanSentence)
+
+					if cleanSentence == "" || cleanSentence == "." || cleanSentence == "!" || cleanSentence == "?" {
+						sentenceBuffer.Reset()
+						continue
+					}
+
+					log.Printf(">>> TTS (Cleaned): %s <<<", cleanSentence)
+					audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, cleanSentence, voiceID, speed, emotion)
 					if err == nil {
 						mu.Lock()
 						totalCharsUsed += len(sentence)
@@ -372,14 +389,13 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 
 		go func(currentStream stt.Recognizer_RecognizeStreamingClient, cCtx context.Context) {
 			hasFinal := false
+			var lastInterruptTime time.Time
+
 			for {
 				resp, err := currentStream.Recv()
 				if err != nil {
-					if err != io.EOF {
-						// Log only if not canceled explicitly
-						if cCtx.Err() == nil {
-							log.Println("STT Recv Error:", err)
-						}
+					if err != io.EOF && cCtx.Err() == nil {
+						log.Println("STT Recv Error:", err)
 					}
 					return
 				}
@@ -387,18 +403,16 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 				if partial := resp.GetPartial(); partial != nil && !hasFinal {
 					mu.Lock()
 					if gptCancel != nil {
-						// Проверим, есть ли текст в partial
 						var text string
 						for _, alt := range partial.GetAlternatives() {
 							text += alt.GetText()
 						}
 						text = strings.TrimSpace(text)
 						
-						// Считаем прерыванием только если юзер реально что-то сказал (длиннее 4 символов)
-						// Это спасает от шумов типа "а", "э" или дыхания, которые STT мог распознать
 						if len([]rune(text)) > 4 {
 							gptCancel()
 							gptCancel = nil
+							lastInterruptTime = time.Now()
 							
 							log.Printf(">>> ИИ ПРЕРВАН: Услышал '%s' <<<", text)
 							wsMu.Lock()
@@ -420,7 +434,20 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 						mu.Lock()
 						if gptCancel != nil {
 							gptCancel()
+							lastInterruptTime = time.Now()
 						}
+						
+						// Если прерывание было совсем недавно, выждем паузу в 2 секунды
+						// чтобы бот не "перебивал" эхо или остатки фразы
+						if !lastInterruptTime.IsZero() {
+							elapsed := time.Since(lastInterruptTime)
+							if elapsed < 2*time.Second {
+								waitTime := 2*time.Second - elapsed
+								log.Printf(">>> Пауза после прерывания: %v <<<", waitTime)
+								time.Sleep(waitTime)
+							}
+						}
+
 						wsMu.Lock()
 						conn.WriteJSON(WSMessage{Type: "interrupt"})
 						wsMu.Unlock()
@@ -429,7 +456,6 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 						gptCtx, gptCancel = context.WithCancel(ctx)
 						mu.Unlock()
 
-						// Запускаем GPT обработку асинхронно
 						go handleGPTAndTTS(gptCtx, text)
 					}
 				}

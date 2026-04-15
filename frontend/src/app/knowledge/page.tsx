@@ -119,7 +119,8 @@ export default function KnowledgePage() {
   }
 
   return (
-    <Box sx={{ maxWidth: 900, mx: 'auto', p: 4, pb: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <Box sx={{ flex: 1, overflowY: 'auto', p: 4, pb: 12 }}>
+      <Box sx={{ maxWidth: 800, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
       <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', pb: 3 }}>
         <Typography variant="h5" sx={{ fontWeight: 700 }}>База Знаний (Глобальная)</Typography>
         <Typography variant="body2" color="text.secondary">Обучающие материалы компании для ИИ-ассистентов</Typography>
@@ -168,14 +169,24 @@ export default function KnowledgePage() {
         </Typography>
 
         {documents.length === 0 ? (
-          <Paper sx={{ p: 6, textAlign: 'center', borderRadius: 3 }}>
-             <InsertDriveFile sx={{ fontSize: 40, opacity: 0.2, mb: 1.5 }} />
+          <Box sx={{ p: 8, textAlign: 'center', borderRadius: 4, border: '1px solid', borderColor: 'divider', bgcolor: 'transparent' }}>
+             <InsertDriveFile sx={{ fontSize: 48, opacity: 0.2, mb: 2 }} />
              <Typography variant="body2" color="text.secondary">Пока нет загруженных документов.</Typography>
-          </Paper>
+          </Box>
         ) : (
-          <Stack spacing={2}>
+          <Stack spacing={1.5}>
             {documents.map(doc => (
-              <Card key={doc.id} sx={{ '&:hover': { boxShadow: 4 }, transition: 'all 0.2s', borderRadius: 3 }}>
+              <Card 
+                key={doc.id} 
+                variant="outlined"
+                sx={{ 
+                  transition: 'all 0.2s', 
+                  borderRadius: 3, 
+                  bgcolor: 'transparent',
+                  borderColor: 'divider',
+                  '&:hover': { borderColor: 'primary.main', bgcolor: 'rgba(255,255,255,0.02)' } 
+                }}
+              >
                 <CardContent sx={{ p: '16px !important', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, overflow: 'hidden' }}>
                       <Avatar sx={{ bgcolor: 'primary.main', borderRadius: 2 }}>
@@ -209,6 +220,7 @@ export default function KnowledgePage() {
             ))}
           </Stack>
         )}
+      </Box>
       </Box>
     </Box>
   );

@@ -114,14 +114,20 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
             return [...prev, { role: "user", text: data.content }];
           });
         } else if (data.type === "bot_text_chunk") {
+          if (!data.content || typeof data.content !== 'string') return;
+          
+          // Дополнительная очистка на фронте для чистоты чата
+          const cleanChunk = data.content.replace(/\[\[.*?\]\]/g, '').replace(/sil\s?\d+/gi, '').replace(/sil<.*?>/g, '');
+          if (!cleanChunk && data.content.includes('[')) return; // Игнорируем технические чанки
+
           setMessages(prev => {
             const last = prev[prev.length - 1];
             if (last && last.role === "bot" && last.text !== assistant.first_message_text) {
               const newMsgs = [...prev];
-              newMsgs[newMsgs.length - 1] = { role: "bot", text: last.text + data.content };
+              newMsgs[newMsgs.length - 1] = { role: "bot", text: (last.text || "") + cleanChunk };
               return newMsgs;
             }
-            return [...prev, { role: "bot", text: data.content }];
+            return [...prev, { role: "bot", text: cleanChunk }];
           });
         } else if (data.type === "interrupt") {
            audioQueueRef.current = [];
@@ -328,47 +334,57 @@ export function VoiceTestModal({ isOpen, onClose, assistant, workspace }: VoiceT
           </Box>
 
           <Box sx={{ px: 3, pb: 4, pt: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-            <Box sx={{ position: 'relative', width: 140, height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Box sx={{ 
-                position: 'absolute', inset: 0, borderRadius: '50%',
-                bgcolor: status === 'listening' ? 'success.main' : status === 'speaking' ? 'primary.main' : 'action.hover',
-                opacity: (status === 'listening' || status === 'speaking') ? 0.1 : 0.05,
-                animation: (status === 'listening' || status === 'speaking') ? 'ping 2s cubic-bezier(0, 0, 0.2, 1) infinite' : 'none',
-                '@keyframes ping': {
-                  '75%, 100%': { transform: 'scale(1.5)', opacity: 0 },
-                }
-              }} />
+            <Box sx={{ position: 'relative', width: 200, height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {/* Outer Waves */}
+              {(status === 'listening' || status === 'speaking' || status === 'processing') && (
+                <>
+                  <Box sx={{ 
+                    position: 'absolute', inset: 0, borderRadius: '50%',
+                    bgcolor: status === 'listening' ? 'success.main' : status === 'speaking' ? 'primary.main' : 'warning.main',
+                    opacity: 0.15,
+                    animation: 'pulse-slow 2s infinite ease-out',
+                    '@keyframes pulse-slow': {
+                      '0%': { transform: 'scale(1)', opacity: 0.2 },
+                      '100%': { transform: 'scale(1.8)', opacity: 0 },
+                    }
+                  }} />
+                  <Box sx={{ 
+                    position: 'absolute', inset: 20, borderRadius: '50%',
+                    bgcolor: status === 'listening' ? 'success.main' : status === 'speaking' ? 'primary.main' : 'warning.main',
+                    opacity: 0.2,
+                    animation: 'pulse-fast 1.5s infinite ease-out',
+                    '@keyframes pulse-fast': {
+                      '0%': { transform: 'scale(1)', opacity: 0.3 },
+                      '100%': { transform: 'scale(1.5)', opacity: 0 },
+                    }
+                  }} />
+                </>
+              )}
               
               <Button
                 variant="contained"
                 onClick={isRecording ? stopRecording : startRecording}
-                disabled={status === 'processing' || status === 'speaking'}
+                disabled={status === 'processing'}
                 sx={{ 
-                  width: 100, height: 100, borderRadius: '50%',
-                  bgcolor: isRecording ? 'error.main' : 'primary.main',
-                  '&:hover': { bgcolor: isRecording ? 'error.dark' : 'primary.dark' },
-                  boxShadow: 6, zIndex: 1
+                  width: 120, height: 120, borderRadius: '50%',
+                  bgcolor: status === 'speaking' ? 'primary.main' : isRecording ? 'success.main' : 'action.hover',
+                  color: (isRecording || status === 'speaking') ? 'white' : 'text.secondary',
+                  '&:hover': { bgcolor: isRecording ? 'success.dark' : 'action.selected' },
+                  boxShadow: (isRecording || status === 'speaking') ? '0 0 30px rgba(0,0,0,0.2)' : 'none', 
+                  zIndex: 1,
+                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                  transform: status === 'speaking' ? 'scale(1.1)' : 'scale(1)'
                 }}
               >
                 {status === 'processing' ? <CircularProgress size={40} color="inherit" /> : 
-                 isRecording ? <MicOff sx={{ fontSize: 40 }} /> : <Mic sx={{ fontSize: 40 }} />}
+                 (status === 'speaking' || isRecording) ? <GraphicEq sx={{ fontSize: 48 }} /> : <Mic sx={{ fontSize: 48 }} />}
               </Button>
             </Box>
 
-            <Box sx={{ textAlign: 'center' }}>
-              <Typography variant="body1" sx={{ fontWeight: 700 }}>
-                {status === "listening" && "Слушаю вас..."}
-                {status === "processing" && "Думаю..."}
-                {status === "speaking" && "Ассистент говорит..."}
-                {status === "idle" && "Начните диалог"}
-              </Typography>
-              {error ? (
+            <Box sx={{ textAlign: 'center', minHeight: 24 }}>
+              {error && (
                 <Typography variant="caption" color="error" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
                   <ErrorOutline sx={{ fontSize: 14 }} /> {error}
-                </Typography>
-              ) : (
-                <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 1, textTransform: 'uppercase', fontSize: 10 }}>
-                  {status === "speaking" ? assistant.voice_id : "Yandex Cloud API"}
                 </Typography>
               )}
             </Box>

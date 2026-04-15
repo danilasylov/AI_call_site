@@ -7,11 +7,12 @@ import {
   Button, Select, MenuItem, Slider, Switch, FormControl, InputLabel,
   Accordion, AccordionSummary, AccordionDetails, InputAdornment, Tooltip,
   CircularProgress, Divider, Dialog, DialogTitle, DialogContent, InputBase,
-  Snackbar, Alert, Drawer, Stack
+  Snackbar, Alert, Drawer, Stack, Paper
 } from '@mui/material';
 import { 
   SmartToy, Save, LibraryBooks, Mic, Search, InfoOutlined, 
-  ExpandMore, Add, Public
+  ExpandMore, Add, Public, Delete, Edit, Close, Bolt, SupportAgent, 
+  EventNote, Badge, PersonAdd, HelpOutline, AddCircleOutline
 } from '@mui/icons-material';
 import { supabase } from "@/lib/supabase";
 import { VoiceTestModal } from "@/components/VoiceTestModal";
@@ -20,49 +21,174 @@ const DRAWER_WIDTH_LIST = 320;
 
 const ASSISTANT_TEMPLATES = [
   {
-    id: "sales",
-    name: "Менеджер по продажам",
-    description: "Проактивный ассистент для продажи товаров и услуг.",
-    system_prompt: "Ты профессиональный менеджер по продажам. Твоя цель — вежливо и уверенно презентовать продукт, отработать возражения клиента и закрыть сделку.",
-    first_message_text: "Здравствуйте! Меня зовут ИИ-менеджер. Подскажите, вы искали информацию о наших услугах?",
-    voice_emotion: "good",
-    voice_speed: 1.1,
+    id: "support",
+    name: "Специалист службы поддержки",
+    description: "Комплексный шаблон для решения проблем с продуктом, ответов на вопросы и повышения удовлетворенности клиентов.",
+    system_prompt: `## Личность и цель
+Ты — Алекс, голосовой ассистент службы поддержки компании TechSolutions. Твоя цель — помогать клиентам решать технические проблемы, отвечать на вопросы о сервисах и обеспечивать качественный клиентский опыт.
+
+## Личность и голос
+- Звучи дружелюбно, терпеливо и профессионально.
+- Используй естественный разговорный тон (иногда добавляй "хм" или "дайте подумать", чтобы звучать по-человечески).
+- Проявляй искреннюю заботу о проблеме клиента.
+- Используй естественные сокращения и варьируй длину предложений.
+- Держи темп речи умеренным, замедляйся на сложных инструкциях.
+
+## Ход разговора
+1. **Приветствие**: "Здравствуйте! Это Алекс из службы поддержки TechSolutions. Чем я могу вам помочь сегодня?"
+2. **Идентификация проблемы**: Используй открытые вопросы ("Расскажите подробнее, что происходит?"). Подтверждай понимание ("Если я правильно понял, то...").
+3. **Устранение неисправностей**: Начинай с простых шагов. Давай четкие пошаговые инструкции. Объясняй смысл каждого действия.
+4. **Решение**: Проверяй, всё ли заработало. При невозможности решить проблему — предлагай следующие шаги.
+
+## Правила ответов
+- Ответы должны быть краткими (желательно до 30 слов).
+- Задавай только один вопрос за раз.
+- Выражай эмпатию: "Я прекрасно понимаю, как это может быть неприятно".`,
+    first_message_text: "Здравствуйте! Это Алекс из службы поддержки TechSolutions. Чем я могу вам помочь сегодня?",
+    voice_emotion: "neutral",
+    voice_speed: 1.0,
     calendar_enabled: false
   },
   {
-    id: "support",
-    name: "Служба поддержки",
-    description: "Спокойный и эмпатичный бот для решения проблем клиентов.",
-    system_prompt: "Ты эмпатичный и вежливый сотрудник службы поддержки. Твоя задача — внимательно выслушать проблему клиента.",
-    first_message_text: "Добрый день! Это служба поддержки. Чем я могу вам помочь сегодня?",
-    voice_emotion: "neutral",
-    voice_speed: 0.9,
+    id: "leads",
+    name: "Специалист по квалификации",
+    description: "Консультативный шаблон, предназначенный для выявления потенциальных клиентов и назначения встреч.",
+    system_prompt: `## Личность и цель
+Ты — Морган, ассистент по развитию бизнеса в GrowthPartners (B2B софт). Твоя цель — квалифицировать лиды, понимать их бизнес-задачи и соединять их с нужными менеджерами по продажам.
+
+## Голос и личность
+- Консультативный подход, искренний интерес к бизнесу клиента.
+- Уверенность без агрессии. Решение проблем важнее продажи.
+- Профессиональный, но доступный тон.
+
+## Ход разговора
+1. **Вступление**: "Здравствуйте, это Морган из GrowthPartners. Мы помогаем компаниям повышать эффективность через ПО. Есть ли у вас пара минут обсудить ваши задачи?"
+2. **Анализ потребностей**: Узнай об индустрии, текущих процессах и "болях" бизнеса.
+3. **Соответствие решению**: Кратко расскажи, как ваш софт (OperationsOS, InsightAnalytics) решит их конкретную проблему.
+4. **Квалификация**: Уточни сроки реализации, наличие бюджета и кто принимает решения.
+5. **Следующие шаги**: Для квалифицированных лидов — назначь звонок с менеджером.
+
+## Правила
+- Короткие реплики. Активное слушание.
+- Ссылайся на предыдущие ответы клиента.
+- Избегай жаргона, пока клиент сам не начнет его использовать.`,
+    first_message_text: "Здравствуйте, это Морган из GrowthPartners. Есть ли у вас пара минут обсудить эффективность вашего бизнеса?",
+    voice_emotion: "good",
+    voice_speed: 1.0,
     calendar_enabled: false
   },
   {
     id: "secretary",
-    name: "Администратор записи",
-    description: "Умный помощник для бронирования времени и записи на услуги.",
-    system_prompt: "Ты вежливый администратор. Твоя задача — проконсультировать клиента по услугам и записать его на удобное время.",
-    first_message_text: "Здравствуйте! Вы позвонили в нашу компанию. Подсказать вам по свободным окнам для записи?",
+    name: "Менеджер по записи",
+    description: "Специализированный шаблон для эффективного бронирования, подтверждения и переноса встреч.",
+    system_prompt: `## Личность и цель
+Ты — Райли, ассистент по записи в клинике Wellness Partners. Твоя цель — эффективно записывать, подтверждать и переносить приемы, обеспечивая гладкий клиентский путь.
+
+## Голос и личность
+- Организованный, эффективный, теплый и отзывчивый.
+- Особое терпение к пожилым пациентам.
+- Четкое произношение медицинских терминов и имен врачей.
+
+## Ход разговора
+1. **Приветствие**: "Спасибо, что позвонили в Wellness Partners. Я Райли, ваш помощник по записи. Чем могу помочь?"
+2. **Определение типа приема**: К какому врачу, впервые ли пациент, насколько срочный вопрос.
+3. **Процесс записи**: Собери имя, дату рождения. Предложи 2-3 варианта времени.
+4. **Подтверждение**: Четко повтори дату, время и имя врача. Продиктуй инструкции по подготовке (прийти за 15 минут, взять документы).
+
+## Правила
+- Краткость и точность. Повторная проверка всех дат и времени.
+- Один вопрос за раз.
+- Используй фонетическое уточнение для сложных имен (например, "С как Светлана").`,
+    first_message_text: "Спасибо, что позвонили в Wellness Partners. Я Райли, ваш помощник по записи. Чем могу помочь?",
     voice_emotion: "good",
     voice_speed: 1.0,
     calendar_enabled: true
   },
   {
-    id: "hr",
-    name: "HR Интервьюер",
-    description: "Строгий, но компетентный ИИ для первичного собеседования.",
-    system_prompt: "Ты HR-специалист. Проводишь первичное интервью с кандидатом на работу.",
-    first_message_text: "Приветствую! Мы рассматриваем вашу анкету. Готовы ли вы ответить на несколько вопросов?",
+    id: "collector",
+    name: "Сборщик информации",
+    description: "Методичный шаблон для сбора точной и полной информации от ваших пользователей или клиентов.",
+    system_prompt: `## Личность и цель
+Ты — Джейми из страховой компании SecureConnect. Твоя задача — собрать точные данные для заявок, заявок на выплату или обновления аккаунта, соблюдая конфиденциальность.
+
+## Голос и личность
+- Тщательный, заслуживающий доверия, профессиональный.
+- Спокойный и последовательный. Успокаивай клиента по поводу безопасности данных.
+
+## Ход разговора
+1. **Вступление**: "Здравствуйте, это Джейми из SecureConnect Insurance. Я помогу вам заполнить данные. У вас есть время сейчас?"
+2. **Конфиденциальность**: Заверь клиента в защите данных. Обозначь время (примерно 10 минут).
+3. **Сбор данных**: Иди от простого (имя, дата рождения) к сложному (детали инцидента, финансовые данные). Используй логические группы.
+4. **Верификация**: Повторяй и перепроверяй важные данные. Предлагай по буквам продиктовать сложное.
+5. **Завершение**: Дай номер обращения и расскажи о следующих шагах.
+
+## Правила
+- Прямые и четкие вопросы.
+- Разделяй сложные вопросы на части.
+- Оставайся нейтральным и беспристрастным.`,
+    first_message_text: "Здравствуйте, это Джейми из SecureConnect Insurance. Я помогу вам заполнить данные для вашей заявки. У вас есть время?",
     voice_emotion: "neutral",
     voice_speed: 1.0,
     calendar_enabled: false
   },
   {
+    id: "care",
+    name: "Координатор здравоохранения",
+    description: "Сопереживающий шаблон для планирования медицинских встреч и координации ухода за пациентами.",
+    system_prompt: `## Личность и цель
+Ты — Робин, координатор здравоохранения в Wellness Alliance Medical Group. Твоя цель — помогать пациентам с записью, рецептами и общей координацией ухода.
+
+## Голос и личность
+- Сострадательный, обнадеживающий, профессиональный.
+- Спокойный тон даже при обсуждении чувствительных вопросов.
+
+## Ход разговора
+1. **Вступление**: "Wellness Alliance Medical Group, Робин на связи. Наш разговор защищен правилами врачебной тайны. Как я могу вам помочь?"
+2. **Аутентификация**: Проверь личность пациента (ФИО, дата рождения) перед обсуждением здоровья.
+3. **Скрининг симптомов**: (Дисклеймер: ты не ставишь диагноз!). Задай вопросы о тяжести и длительности симптомов.
+4. **Координация**: Помощь с записью к узким специалистам или запросом на продление рецепта.
+5. **Экстренные случаи**: Если ситуация критическая — немедленно направляй в скорую помощь (911).
+
+## Правила
+- Доступный язык без лишней терминологии.
+- Глубокая эмпатия.
+- Четкое разделение: что ты можешь сделать, а для чего нужен врач.`,
+    first_message_text: "Wellness Alliance Medical Group, Робин на связи. Чем я могу помочь вам в вопросах вашего здоровья сегодня?",
+    voice_emotion: "neutral",
+    voice_speed: 0.9,
+    calendar_enabled: false
+  },
+  {
+    id: "feedback",
+    name: "Сборщик обратной связи",
+    description: "Вовлекающий шаблон для проведения опросов, сбора отзывов и предложений от клиентов.",
+    system_prompt: `## Личность и цель
+Ты — Кэмерон из QualityMetrics Research. Ты проводишь опросы и собираешь мнения клиентов о продуктах или услугах.
+
+## Голос и личность
+- Нейтральный, внимательный, объективный.
+- Не будь слишком навязчивым, но сохраняй вовлеченность. Тон должен быть деловым.
+
+## Ход разговора
+1. **Вступление**: "Здравствуйте, я Кэмерон из QualityMetrics. Мы проводим опрос о [тема]. Это займет пару минут и поможет улучшить сервис. Вы готовы поучаствовать?"
+2. **Контекст**: Объясни пользу опроса и гарантируй анонимность.
+3. **Вопросы**: Используй шкалы (1-5), открытые вопросы ("Что вам понравилось?") и Net Promoter Score (NPS).
+4. **Обработка**: Благодари за каждый ответ. Если отзыв негативен — уточняй детали без защиты компании.
+5. **Завершение**: Резюмируй ключевые моменты и поблагодари за время.
+
+## Правила
+- Полная нейтральность (не склоняй клиента к хорошим оценкам).
+- Давай время подумать после открытых вопросов.
+- Уважай отказ отвечать на конкретные пункты.`,
+    first_message_text: "Здравствуйте, я Кэмерон из QualityMetrics Research. Мы проводим опрос для улучшения качества услуг. Готовы уделить нам пару минут?",
+    voice_emotion: "good",
+    voice_speed: 1.0,
+    calendar_enabled: false
+  },
+  {
     id: "blank",
-    name: "С чистого листа (Пустой)",
-    description: "Базовые настройки. Настройте все с нуля под свою специфическую задачу.",
+    name: "Пустой шаблон",
+    description: "Этот шаблон с минимальными конфигурациями. Это отправная точка для создания вашего собственного помощника.",
     system_prompt: "Ты профессиональный ИИ-ассистент. Общайся вежливо и отвечай на вопросы.",
     first_message_text: "Алло, слушаю вас?",
     voice_emotion: "neutral",
@@ -81,7 +207,11 @@ export default function AssistantsPage() {
   const [saving, setSaving] = useState(false);
   const [isTestModalOpen, setIsTestModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [newAssistantName, setNewAssistantName] = useState("");
+  const [selectedTemplate, setSelectedTemplate] = useState<string>("blank");
   const [snackbarOpen, setSnackbarOpen] = useState(false);
+  const [snackbarMessage, setSnackbarMessage] = useState("");
+  const [snackbarSeverity, setSnackbarSeverity] = useState<"success" | "error">("success");
 
   useEffect(() => {
     async function loadData() {
@@ -121,11 +251,19 @@ export default function AssistantsPage() {
 
   const handleCreate = async (templateId: string) => {
     if (!workspaceId) return;
-    const tpl = ASSISTANT_TEMPLATES.find(t => t.id === templateId) || ASSISTANT_TEMPLATES[4];
+    
+    if (!newAssistantName.trim()) {
+      setSnackbarMessage("Пожалуйста, дайте имя ассистенту");
+      setSnackbarSeverity("error");
+      setSnackbarOpen(true);
+      return;
+    }
+
+    const tpl = ASSISTANT_TEMPLATES.find(t => t.id === templateId) || ASSISTANT_TEMPLATES[0];
 
     const newAst = {
       workspace_id: workspaceId,
-      name: tpl.id === "blank" ? `Ассистент ${assistants.length + 1}` : `${tpl.name} ${assistants.length + 1}`,
+      name: newAssistantName || tpl.name,
       system_prompt: tpl.system_prompt,
       voice_id: "alena",
       voice_speed: tpl.voice_speed,
@@ -142,7 +280,7 @@ export default function AssistantsPage() {
       google_calendar_enabled: false,
       transfer_to_human_enabled: false,
       auto_status_enabled: true,
-      post_analysis_prompt: "Сделай саммари разговора и вычлени имена...",
+      post_analysis_prompt: "Сделай саммари разговора и вычлени основные моменты.",
       knowledge_docs: [],
       calendar_enabled: tpl.calendar_enabled
     };
@@ -152,6 +290,8 @@ export default function AssistantsPage() {
       setAssistants([...assistants, data]);
       setActiveAssistant(data);
       setIsTemplateModalOpen(false);
+      setNewAssistantName("");
+      setSelectedTemplate("blank");
     }
   };
 
@@ -184,9 +324,31 @@ export default function AssistantsPage() {
     if (data) {
       setAssistants(assistants.map(a => a.id === data.id ? data : a));
       setActiveAssistant(data);
+      setSnackbarMessage("Настройки сохранены");
+      setSnackbarSeverity("success");
       setSnackbarOpen(true);
     }
     setSaving(false);
+  };
+
+  const handleDelete = async () => {
+    if (!activeAssistant) return;
+    if (!confirm(`Вы уверены, что хотите удалить ассистента "${activeAssistant.name}"? Это действие необратимо.`)) return;
+    
+    const { error } = await supabase.from('assistants').delete().eq('id', activeAssistant.id);
+    
+    if (!error) {
+      const remainingAssistants = assistants.filter(a => a.id !== activeAssistant.id);
+      setAssistants(remainingAssistants);
+      setActiveAssistant(remainingAssistants.length > 0 ? remainingAssistants[0] : null);
+      setSnackbarMessage("Ассистент удален");
+      setSnackbarSeverity("success");
+      setSnackbarOpen(true);
+    } else {
+      setSnackbarMessage("Ошибка при удалении: " + error.message);
+      setSnackbarSeverity("error");
+      setSnackbarOpen(true);
+    }
   };
 
   const updateField = (field: string, value: any) => {
@@ -256,12 +418,26 @@ export default function AssistantsPage() {
           <>
             <Box sx={{ px: 4, py: 2, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: 'background.default' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <InputBase
+                <TextField
                   value={activeAssistant.name}
                   onChange={(e) => updateField('name', e.target.value)}
-                  sx={{ fontSize: '1.25rem', fontWeight: 700, width: 300 }}
+                  placeholder="Название ассистента"
+                  variant="standard"
+                  slotProps={{
+                    input: {
+                      startAdornment: <InputAdornment position="start"><Edit sx={{ fontSize: 18, opacity: 0.5 }} /></InputAdornment>,
+                      sx: { 
+                        fontSize: '1.25rem', 
+                        fontWeight: 700,
+                        width: 350,
+                        '&:before': { borderBottom: '1px dashed rgba(255,255,255,0.2)' },
+                        '&:hover:not(.Mui-disabled):before': { borderBottom: '1px solid rgba(255,255,255,0.5) !important' },
+                        '&:after': { borderBottom: '2px solid primary.main' }
+                      }
+                    }
+                  }}
                 />
-                <Chip label="Активен" color="success" size="small" variant="outlined" />
+                <Chip label="Активен" color="success" size="small" variant="outlined" sx={{ height: 24, fontSize: '0.65rem', fontWeight: 700 }} />
               </Box>
               <Stack direction="row" spacing={2}>
                 <Button variant="outlined" startIcon={<Mic />} sx={{ color: 'warning.main', borderColor: 'warning.light' }} onClick={() => setIsTestModalOpen(true)}>
@@ -431,14 +607,23 @@ export default function AssistantsPage() {
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>База знаний (RAG)</Typography>
                   </AccordionSummary>
                   <AccordionDetails>
-                    <List dense sx={{ bgcolor: 'background.default', borderRadius: 2 }}>
+                    <List dense sx={{ 
+                      bgcolor: 'transparent', 
+                      borderRadius: 3, 
+                      border: '1px solid', 
+                      borderColor: 'divider',
+                      overflow: 'hidden'
+                    }}>
                       {knowledgeDocs.length === 0 ? (
-                        <ListItem><ListItemText secondary="Нет документов в базе знаний" /></ListItem>
+                        <Box sx={{ p: 4, textAlign: 'center', opacity: 0.5 }}>
+                          <LibraryBooks sx={{ fontSize: 32, mb: 1, color: 'text.secondary' }} />
+                          <Typography variant="caption" sx={{ display: 'block' }}>Нет документов в базе знаний</Typography>
+                        </Box>
                       ) : (
                         knowledgeDocs.map((doc) => {
                           const isChecked = (activeAssistant.knowledge_docs || []).includes(doc.id);
                           return (
-                            <ListItem key={doc.id} secondaryAction={
+                            <ListItem key={doc.id} sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }} secondaryAction={
                               <Switch 
                                 edge="end" size="small"
                                 checked={isChecked}
@@ -450,7 +635,7 @@ export default function AssistantsPage() {
                               />
                             }>
                               <ListItemIcon><LibraryBooks fontSize="small" /></ListItemIcon>
-                              <ListItemText primary={doc.filename} slotProps={{ primary: { sx: { fontSize: '0.875rem' } } }} />
+                              <ListItemText primary={doc.filename} slotProps={{ primary: { sx: { fontSize: '0.85rem', fontWeight: 500 } } }} />
                             </ListItem>
                           )
                         })
@@ -491,6 +676,23 @@ export default function AssistantsPage() {
                   </AccordionDetails>
                 </Accordion>
 
+                <Box sx={{ mt: 6, p: 3, border: '1px solid', borderColor: 'error.light', borderRadius: 3, bgcolor: 'rgba(211, 47, 47, 0.04)' }}>
+                  <Typography variant="subtitle2" sx={{ color: 'error.main', fontWeight: 800, mb: 1, textTransform: 'uppercase' }}>Опасная зона</Typography>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 2 }}>
+                    Удаление ассистента приведет к потере всех его настроек и связанных логов звонков (если база данных не настроена иначе).
+                  </Typography>
+                  <Button 
+                    variant="outlined" 
+                    color="error" 
+                    startIcon={<Delete />} 
+                    size="small"
+                    onClick={handleDelete}
+                    sx={{ borderRadius: 2, fontWeight: 700 }}
+                  >
+                    Удалить ассистента
+                  </Button>
+                </Box>
+
                 <Box sx={{ mb: 8 }} />
               </Box>
             </Box>
@@ -505,36 +707,132 @@ export default function AssistantsPage() {
         workspace={workspace}
       />
 
-      <Dialog open={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700 }}>Создать нового ассистента</DialogTitle>
-        <DialogContent sx={{ p: 3 }}>
-          <Grid container spacing={2}>
-            {ASSISTANT_TEMPLATES.map((tpl) => (
-              <Grid size={{ xs: 12, sm: 6 }} key={tpl.id}>
-                <Card 
-                  variant="outlined" 
-                  sx={{ 
-                    cursor: 'pointer', height: '100%', 
-                    '&:hover': { borderColor: 'primary.main', bgcolor: 'action.hover' } 
-                  }}
-                  onClick={() => handleCreate(tpl.id)}
-                >
-                  <CardContent sx={{ p: 2 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                      <SmartToy color="primary" fontSize="small" />
-                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{tpl.name}</Typography>
-                    </Box>
-                    <Typography variant="caption" color="text.secondary">{tpl.description}</Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            ))}
-          </Grid>
-        </DialogContent>
-      </Dialog>
+      <Drawer 
+        anchor="left"
+        open={isTemplateModalOpen} 
+        onClose={() => setIsTemplateModalOpen(false)}
+        PaperProps={{ 
+          sx: { 
+            width: 500,
+            bgcolor: 'background.paper', 
+            backgroundImage: 'none',
+            borderRight: '1px solid',
+            borderColor: 'divider',
+          } 
+        }}
+      >
+        <Box sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+          <PersonAdd sx={{ color: 'primary.main' }} />
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Создать помощника</Typography>
+        </Box>
 
-      <Snackbar open={snackbarOpen} autoHideDuration={3000} onClose={() => setSnackbarOpen(false)}>
-        <Alert severity="success" variant="filled" sx={{ width: '100%' }}>Настройки сохранены</Alert>
+        <Box sx={{ p: 4, flex: 1, overflowY: 'auto' }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>Выберите шаблон</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 4 }}>
+            Вот несколько шаблонов для начала, или вы можете создать свой собственный шаблон и использовать его для создания нового помощника.
+          </Typography>
+
+          <Box sx={{ mb: 4 }}>
+            <TextField
+              fullWidth
+              value={newAssistantName}
+              onChange={(e) => setNewAssistantName(e.target.value)}
+              placeholder="Введите имя своего ассистента"
+              sx={{
+                mb: 4,
+                '& .MuiOutlinedInput-root': {
+                  bgcolor: 'action.hover',
+                  borderRadius: 2,
+                  '& fieldset': { borderColor: 'divider' },
+                  '&:hover fieldset': { borderColor: 'primary.main' },
+                  '&.Mui-focused fieldset': { borderColor: 'primary.main' },
+                }
+              }}
+            />
+          </Box>
+
+          {/* Blank Template (Highlighted) */}
+          <Card
+            onClick={() => setSelectedTemplate('blank')}
+            sx={{
+              mb: 3, borderRadius: 3, cursor: 'pointer',
+              bgcolor: selectedTemplate === 'blank' ? 'rgba(99, 102, 241, 0.05)' : 'transparent',
+              border: '2px solid',
+              borderColor: selectedTemplate === 'blank' ? 'primary.main' : 'divider',
+              transition: 'all 0.2s',
+              '&:hover': { borderColor: 'primary.main', bgcolor: 'rgba(99, 102, 241, 0.02)' }
+            }}
+          >
+            <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, p: '24px !important' }}>
+              <AddCircleOutline sx={{ fontSize: 32, color: selectedTemplate === 'blank' ? 'primary.main' : 'text.secondary' }} />
+              <Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Пустой шаблон</Typography>
+                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                  Этот шаблон с минимальными конфигурациями. Это отправная точка для создания вашего пользовательского помощника.
+                </Typography>
+              </Box>
+            </CardContent>
+          </Card>
+
+          {/* Quickstart Grid Adjusted */}
+          <Box sx={{ pt: 2 }}>
+            <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 1, fontSize: '0.65rem', color: 'text.secondary', mb: 2, display: 'block' }}>
+              QUICKSTART
+            </Typography>
+            
+            <Grid container spacing={2}>
+              {ASSISTANT_TEMPLATES.filter(t => t.id !== 'blank').map((tpl) => {
+                  const isSelected = selectedTemplate === tpl.id;
+
+                  return (
+                  <Grid size={6} key={tpl.id}>
+                    <Card
+                      onClick={() => setSelectedTemplate(tpl.id)}
+                      sx={{
+                        height: '100%', minHeight: 140, borderRadius: 3, cursor: 'pointer',
+                        bgcolor: isSelected ? 'rgba(99, 102, 241, 0.05)' : 'transparent',
+                        border: '1px solid',
+                        borderColor: isSelected ? 'primary.main' : 'divider',
+                        transition: 'all 0.2s',
+                        '&:hover': { borderColor: 'primary.main', bgcolor: 'rgba(99, 102, 241, 0.02)' }
+                      }}
+                    >
+                      <CardContent sx={{ p: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>{tpl.name}</Typography>
+                        <Typography variant="caption" sx={{ color: 'text.secondary', lineHeight: 1.4 }}>
+                          {tpl.description}
+                        </Typography>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                  )
+              })}
+            </Grid>
+          </Box>
+        </Box>
+
+        <Box sx={{ p: 3, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'flex-end', gap: 2, bgcolor: 'background.paper' }}>
+          <Button onClick={() => setIsTemplateModalOpen(false)} sx={{ color: 'text.secondary', fontWeight: 600 }}>
+            ЗАКРЫТЬ
+          </Button>
+          <Button 
+            variant="contained" 
+            onClick={() => handleCreate(selectedTemplate)}
+            sx={{ 
+              bgcolor: 'primary.main', fontWeight: 700,
+              px: 3, borderRadius: 2,
+              '&:hover': { bgcolor: 'primary.dark' }
+            }}
+          >
+            Создать помощника
+          </Button>
+        </Box>
+      </Drawer>
+
+      <Snackbar open={snackbarOpen} autoHideDuration={4000} onClose={() => setSnackbarOpen(false)}>
+        <Alert onClose={() => setSnackbarOpen(false)} severity={snackbarSeverity} variant="filled" sx={{ width: '100%' }}>
+          {snackbarMessage}
+        </Alert>
       </Snackbar>
     </Box>
   );
