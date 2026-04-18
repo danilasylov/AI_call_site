@@ -18,6 +18,11 @@ export default function KnowledgePage() {
   const [uploading, setUploading] = useState(false);
   const [documents, setDocuments] = useState<any[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" as "success" | "error" });
+
+  const showMessage = (msg: string, sev: "success" | "error" = "success") => {
+    setSnackbar({ open: true, message: msg, severity: sev });
+  };
 
   const loadDocs = useCallback(async () => {
     if (!workspaceId) {
@@ -71,16 +76,21 @@ export default function KnowledgePage() {
 
       const { data: uploadData, error: uploadError } = await supabase.storage
         .from('knowledge')
-        .upload(storagePath, file);
+        .upload(storagePath, file, { upsert: true });
 
-      if (uploadError) throw uploadError;
+      if (uploadError) {
+        if (uploadError.message.includes("Bucket not found")) {
+          throw new Error("Бакет 'knowledge' не найден в Supabase. Пожалуйста, создайте его.");
+        }
+        throw uploadError;
+      }
 
       const { data: docData, error: dbError } = await supabase
         .from('knowledge_documents')
         .insert({
           workspace_id: workspaceId,
           filename: file.name,
-          storage_path: uploadData.path
+          storage_path: storagePath
         })
         .select()
         .single();
@@ -89,12 +99,21 @@ export default function KnowledgePage() {
 
       if (docData) {
         setDocuments([docData, ...documents]);
-        fetch("http://localhost:8080/api/vectorize", { method: "POST" })
-          .catch(err => console.error("Vectorization trigger error:", err));
+        showMessage("Файл загружен. Начинаем векторизацию...", "success");
+        
+        // Триггерим бэкенд на обработку
+        fetch("http://127.0.0.1:8080/api/vectorize", { method: "POST" })
+          .then(res => {
+            if (!res.ok) throw new Error("Backend error");
+          })
+          .catch(err => {
+            console.error("Vectorization trigger error:", err);
+            showMessage("Файл загружен, но бэкенд векторизации недоступен (проверьте Go-сервер)", "error");
+          });
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Upload error:", error);
-      alert("Ошибка при загрузке документа.");
+      showMessage(error.message || "Ошибка при загрузке документа", "error");
     } finally {
       setUploading(false);
       if (event.target) event.target.value = '';
@@ -141,8 +160,16 @@ export default function KnowledgePage() {
           type="file" 
           onChange={handleFileUpload} 
           disabled={uploading}
-          accept=".pdf,.txt,.docx"
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: uploading ? 'default' : 'pointer' }}
+          accept=".pdf,.txt,.docx,.rtf"
+          style={{ 
+            position: 'absolute', 
+            inset: 0, 
+            width: '100%', 
+            height: '100%', 
+            opacity: 0, 
+            cursor: uploading ? 'default' : 'pointer',
+            zIndex: 10
+          }}
         />
         {uploading ? (
           <CircularProgress size={48} sx={{ mb: 2 }} />
@@ -159,7 +186,7 @@ export default function KnowledgePage() {
           {uploading ? "Пожалуйста, подождите" : "Выбрать файлы с компьютера"}
         </Button>
         <Typography variant="caption" sx={{ display: 'block', mt: 2 }} color="text.secondary">
-          Поддерживаются форматы: PDF, DOCX, TXT
+          Поддерживаются форматы: PDF, DOCX, TXT, RTF
         </Typography>
       </Paper>
 
@@ -220,8 +247,25 @@ export default function KnowledgePage() {
             ))}
           </Stack>
         )}
+      <Box sx={{ p: 3, display: 'flex', justifyContent: 'center' }}>
+        <Typography variant="caption" color="text.disabled">
+           Система использует RAG (Retrieval-Augmented Generation) для поиска ответов в ваших документах.
+        </Typography>
       </Box>
+      </Box>
+
+      <Box component="div">
+        {snackbar.open && (
+           <Paper sx={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', bgcolor: snackbar.severity === 'success' ? 'success.dark' : 'error.dark', color: 'white', px: 3, py: 1.5, borderRadius: 2, display: 'flex', alignItems: 'center', gap: 2, zIndex: 9999 }}>
+             {snackbar.severity === 'success' ? <CheckCircle fontSize="small" /> : <ErrorOutline fontSize="small" />}
+             <Typography variant="body2" sx={{ fontWeight: 600 }}>{snackbar.message}</Typography>
+             <IconButton size="small" color="inherit" onClick={() => setSnackbar({ ...snackbar, open: false })}>
+                <Delete sx={{ fontSize: 16 }} />
+             </IconButton>
+           </Paper>
+        )}
       </Box>
     </Box>
+  </Box>
   );
 }

@@ -119,6 +119,8 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 	fullPrompt = fullPrompt + `
 	### ОСОБЫЕ ИНСТРУКЦИИ ДЛЯ РЕЧИ:
 	- Говори как человек, а не робот. Добавляй паузы для выразительности. 
+	- Пиши время и даты СЛОВАМИ, а не цифрами (например, "в восемь утра" вместо "08:00", "десятого апреля"). Это критично для правильной озвучки.
+	- ОТВЕЧАЙ ТОЛЬКО ЗА СЕБЯ (АССИСТЕНТА). Никогда не пиши реплики пользователя ("User:", "Пользователь:"). Останавливайся сразу после своей фразы.
 	- Чтобы сделать паузу, используй троеточия... или техническую метку [[ sil 500 ]] (где 500 - миллисекунды).
 	- Если нужно что-то выделить, ставь знак + перед гласной для ударения (например, при+вет, как дел+а?).
 	- Говори четко и выговаривай звуки, когда это важно.
@@ -144,6 +146,12 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 		totalSTTSeconds = 0 // Учитывает кратные 15 секундам сессии
 		currentSTTStart time.Time // Время старта текущего STT-вещания
 	)
+	
+	// ОТЛАДКА: Проверяем подключение базы знаний
+	if config.SupabaseUrl != "" && len(config.ActiveDocIds) > 0 {
+		log.Printf(">>> ТЕСТ С БАЗОЙ ЗНАНИЙ: %d док. (IDs: %v) <<<", len(config.ActiveDocIds), config.ActiveDocIds)
+	}
+
 
 	// Запуск первого сообщения
 	if config.FirstMessageMode == "bot_speaks_first" && config.FirstMessageText != "" {
@@ -197,20 +205,62 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 		// Динамический RAG: Ищем релевантные куски в базе знаний
 		var dynamicContext string
 		if config.SupabaseUrl != "" && len(config.ActiveDocIds) > 0 {
-			emb, err := yandex.GetEmbeddings(config.FolderID, config.ApiKey, text)
-			if err == nil {
-				sbClient := supabase.NewClient(config.SupabaseUrl, config.SupabaseKey)
-				matches, err := sbClient.MatchDocuments(emb, 0.4, 3, config.ActiveDocIds)
-				if err == nil && len(matches) > 0 {
-					var chunks []string
-					for _, m := range matches {
-						chunks = append(chunks, m.Content)
+			sbClient := supabase.NewClient(config.SupabaseUrl, config.SupabaseKey)
+			
+			// СТРАТЕГИЯ: Если документов мало, берем всё (Full Context Mode)
+			// Это намного надежнее векторного поиска для небольших баз знаний
+			if len(config.ActiveDocIds) <= 5 {
+				log.Printf(">>> Режим полного контекста (Документов: %d) <<<", len(config.ActiveDocIds))
+				
+				// Формируем запрос для получения всех чанков этих документов
+				var quotedIds []string
+				for _, id := range config.ActiveDocIds {
+					quotedIds = append(quotedIds, id)
+				}
+				idsStr := strings.Join(quotedIds, ",")
+				queryUrl := fmt.Sprintf("%s/rest/v1/document_chunks?document_id=in.(%s)&select=content", config.SupabaseUrl, idsStr)
+				
+				req, _ := http.NewRequest("GET", queryUrl, nil)
+				req.Header.Set("apikey", config.SupabaseKey)
+				req.Header.Set("Authorization", "Bearer "+config.SupabaseKey)
+				
+				resp, err := http.DefaultClient.Do(req)
+				if err == nil && resp != nil {
+					if resp.StatusCode == 200 {
+						var rawChunks []struct{ Content string `json:"content"` }
+						if err := json.NewDecoder(resp.Body).Decode(&rawChunks); err == nil {
+							var allTexts []string
+							for _, c := range rawChunks {
+								allTexts = append(allTexts, c.Content)
+							}
+							dynamicContext = strings.Join(allTexts, "\n\n")
+							log.Printf(">>> УСПЕХ: Взято %d фрагментов напрямую из базы <<<", len(allTexts))
+						}
+						resp.Body.Close()
+					} else {
+						b, _ := io.ReadAll(resp.Body)
+						resp.Body.Close()
+						log.Printf(">>> Ошибка Supabase (Status: %d): %s <<<", resp.StatusCode, string(b))
 					}
-					dynamicContext = strings.Join(chunks, "\n\n---\n")
-					log.Printf(">>> Найдено %d релевантных кусков в базе знаний <<<\n", len(matches))
+				} else {
+					log.Printf(">>> Ошибка сети к Supabase: %v <<<", err)
 				}
 			} else {
-				log.Println("Embedding Error:", err)
+				// Векторный поиск для больших баз (RAG Mode)
+				log.Printf(">>> Режим векторного поиска (Текст: %s) <<<", text)
+				emb, err := yandex.GetEmbeddings(config.FolderID, config.ApiKey, text)
+				if err == nil {
+					matches, err := sbClient.MatchDocuments(emb, 0.2, 5, config.ActiveDocIds)
+					if err == nil && len(matches) > 0 {
+						var chunks []string
+						for _, m := range matches {
+							log.Printf("   [RAG Match] score: %.4f | text: %s...", m.Similarity, m.Content[:50])
+							chunks = append(chunks, m.Content)
+						}
+						dynamicContext = strings.Join(chunks, "\n\n---\n")
+						log.Printf(">>> Найдено %d релевантных кусков (AI Mode) <<<\n", len(matches))
+					}
+				}
 			}
 		}
 
@@ -220,15 +270,14 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 		copy(currentHistory, history)
 		mu.Unlock()
 
-		// Если нашли динамический контекст, добавляем его в сообщение user (или system на этот ход)
+		// Если нашли динамический контекст, добавляем его в историю как системную вставку для текущего хода
 		if dynamicContext != "" {
-			// Находим последний user message в копии и добавляем контекст
-			for i := len(currentHistory) - 1; i >= 0; i-- {
-				if currentHistory[i].Role == "user" {
-					currentHistory[i].Text = "### КОНТЕКСТ ДАННЫХ:\n" + dynamicContext + "\n\n### ВОПРОС ПОЛЬЗОВАТЕЛЯ:\n" + currentHistory[i].Text
-					break
-				}
-			}
+			// Добавляем контекст в САМЫЙ КОНЕЦ перед генерацией как системную инструкцию
+			currentHistory = append(currentHistory, yandex.Message{
+				Role: "system",
+				Text: "### СПРАВОЧНЫЕ ДАННЫЕ ИЗ БАЗЫ ЗНАНИЙ (ОБЯЗАТЕЛЬНО ИСПОЛЬЗУЙ ДЛЯ ОТВЕТА):\n" + dynamicContext,
+			})
+			log.Printf(">>> Контекст RAG добавлен в историю запроса <<<")
 		}
 
 		gptChan, err := yandex.ChatGPTStream(gptCtx, config.FolderID, config.ApiKey, config.ModelVersion, config.Temperature, config.MaxTokens, currentHistory)
@@ -253,7 +302,15 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			totalTokens += len([]rune(chunk)) / 3 // приблизительно исходящие токены
 			mu.Unlock()
+
+			// ПРЕДОХРАНИТЕЛЬ ОТ ГАЛЛЮЦИНАЦИЙ: если ИИ начал писать за пользователя - обрываем
 			fullAssistantReply.WriteString(chunk)
+			currentFullText := fullAssistantReply.String()
+			if strings.Contains(currentFullText, "Пользователь:") || strings.Contains(currentFullText, "User:") || strings.Contains(currentFullText, "пользователь:") {
+				log.Printf(">>> ПРЕДОХРАНИТЕЛЬ: ИИ начал галлюцинировать (самодиалог). Генерация прервана. <<<")
+				break 
+			}
+
 			sentenceBuffer.WriteString(chunk)
 
 			// Перехват команды календаря из потока
@@ -329,9 +386,15 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 					reTags := regexp.MustCompile(`(?i)\[\[.*?\]\]|sil<.*?>|sil\s?\d+|сил\s?\d+|пауза\s?\d+`)
 					cleanSentence := reTags.ReplaceAllString(sentence, "")
 					
-					// Дополнительно удаляем остатки скобок, если они просочились
 					cleanSentence = strings.ReplaceAll(cleanSentence, "[[", "")
 					cleanSentence = strings.ReplaceAll(cleanSentence, "]]", "")
+					
+					// Нормализация времени для голоса (08:00 -> 8 часов)
+					reTime := regexp.MustCompile(`(\d{1,2}):00`)
+					cleanSentence = reTime.ReplaceAllStringFunc(cleanSentence, func(s string) string {
+						return strings.TrimPrefix(strings.Split(s, ":")[0], "0") + " часов"
+					})
+					cleanSentence = regexp.MustCompile(`\b0(\d)\b`).ReplaceAllString(cleanSentence, "$1")
 					
 					cleanSentence = strings.TrimSpace(cleanSentence)
 
@@ -462,6 +525,15 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 			}
 		}(sttStream, sttCtx)
 	}
+
+	defer func() {
+		mu.Lock()
+		if sttCancel != nil { sttCancel() }
+		if gptCancel != nil { gptCancel() }
+		mu.Unlock()
+		conn.Close()
+		log.Println(">>> Тестовая сессия закрыта, ресурсы очищены <<<")
+	}()
 
 	for {
 		messageType, p, err := conn.ReadMessage()
@@ -629,6 +701,16 @@ func saveCallAndAnalyze(config AssistantConfig, transcript string, durationSec i
 }
 
 func handleVectorize(w http.ResponseWriter, r *http.Request) {
+	// Добавляем CORS заголовки
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	if r.Method != http.MethodPost {
 		http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
 		return

@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
+	"strings"
 	"voice-engine/internal/yandex"
 )
 
@@ -16,9 +18,20 @@ type KnowledgeDoc struct {
 	StoragePath string `json:"storage_path"`
 }
 
+func stripRTF(rtf string) string {
+	// Базовое удаление RTF тегов (начинаются с \) и групп (в фигурных скобках)
+	re := regexp.MustCompile(`\{[^{}]*\}|\\\w+[\d-]* ?|[\r\n]`)
+	clean := re.ReplaceAllString(rtf, "")
+	// Удаляем лишние скобки, которые могли остаться
+	clean = strings.ReplaceAll(clean, "{", "")
+	clean = strings.ReplaceAll(clean, "}", "")
+	return strings.TrimSpace(clean)
+}
+
 func ProcessPendingDocuments(folderID, apiKey, supabaseUrl, supabaseKey string) error {
-	// 1. Получаем список документов
-	req, _ := http.NewRequest("GET", supabaseUrl+"/rest/v1/knowledge_documents", nil)
+	// 1. Получаем только те документы, которые еще не векторизованы
+	queryUrl := fmt.Sprintf("%s/rest/v1/knowledge_documents?vectorized_at=is.null", supabaseUrl)
+	req, _ := http.NewRequest("GET", queryUrl, nil)
 	req.Header.Set("apikey", supabaseKey)
 	req.Header.Set("Authorization", "Bearer "+supabaseKey)
 
@@ -32,23 +45,28 @@ func ProcessPendingDocuments(folderID, apiKey, supabaseUrl, supabaseKey string) 
 	json.NewDecoder(resp.Body).Decode(&docs)
 
 	for _, doc := range docs {
-		// Проверяем наличие чанков
-		if hasChunks(supabaseUrl, supabaseKey, doc.ID) {
-			continue
-		}
-
 		log.Printf("Авто-векторизация: Обработка %s...\n", doc.Filename)
 
-		// Скачиваем
-		storageUrl := fmt.Sprintf("%s/storage/v1/object/public/%s", supabaseUrl, doc.StoragePath)
-		sResp, err := http.Get(storageUrl)
+		// Скачиваем файл (добавляем 'knowledge' bucket в путь)
+		storageUrl := fmt.Sprintf("%s/storage/v1/object/authenticated/knowledge/%s", supabaseUrl, doc.StoragePath)
+		sReq, _ := http.NewRequest("GET", storageUrl, nil)
+		sReq.Header.Set("apikey", supabaseKey)
+		sReq.Header.Set("Authorization", "Bearer "+supabaseKey)
+
+		sResp, err := http.DefaultClient.Do(sReq)
 		if err != nil || sResp.StatusCode != 200 {
+			log.Printf("Ошибка скачивания %s: %v (Status: %d)\n", doc.Filename, err, sResp.StatusCode)
 			continue
 		}
 		
 		b, _ := io.ReadAll(sResp.Body)
 		content := string(b)
 		sResp.Body.Close()
+
+		if strings.HasSuffix(strings.ToLower(doc.Filename), ".rtf") {
+			content = stripRTF(content)
+			log.Printf("RTF очищен для %s (размер после очистки: %d)\n", doc.Filename, len(content))
+		}
 
 		// Режем
 		chunks := splitIntoChunks(content, 1000)
@@ -103,12 +121,26 @@ func hasChunks(url, key, docID string) bool {
 func splitIntoChunks(text string, size int) []string {
 	var chunks []string
 	runes := []rune(text)
-	for i := 0; i < len(runes); i += size {
+	overlap := 200 // Перекрытие для сохранения целостности данных
+
+	if len(runes) == 0 {
+		return chunks
+	}
+
+	for i := 0; i < len(runes); {
 		end := i + size
 		if end > len(runes) {
 			end = len(runes)
 		}
+		
 		chunks = append(chunks, string(runes[i:end]))
+		
+		if end >= len(runes) {
+			break
+		}
+		
+		// Сдвигаемся на размер чанка минус перекрытие
+		i += (size - overlap)
 	}
 	return chunks
 }
@@ -124,8 +156,19 @@ func saveChunk(url, key, docID, content string, embedding []float64) {
 	req.Header.Set("apikey", key)
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ := http.DefaultClient.Do(req)
-	if resp != nil {
-		resp.Body.Close()
+	req.Header.Set("Prefer", "return=minimal")
+	
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Printf(">>> КРИТИЧЕСКАЯ ОШИБКА сохранения чанка: %v <<<", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 201 || resp.StatusCode == 204 || resp.StatusCode == 200 {
+		log.Printf("   [OK] Чанк успешно сохранен в базу знаний")
+	} else {
+		b, _ := io.ReadAll(resp.Body)
+		log.Printf("   [ERROR] База не приняла чанк (Status: %d): %s", resp.StatusCode, string(b))
 	}
 }

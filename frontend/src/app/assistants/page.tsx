@@ -228,18 +228,28 @@ export default function AssistantsPage() {
           .eq('workspace_id', userRecord.workspace_id)
           .order('created_at', { ascending: true });
           
-        if (asts) {
-          setAssistants(asts);
-          if (asts.length > 0) setActiveAssistant(asts[0]);
-        }
-        
         const { data: docs } = await supabase
           .from('knowledge_documents')
           .select('id, filename')
           .eq('workspace_id', userRecord.workspace_id)
           .order('created_at', { ascending: false });
           
-        if (docs) setKnowledgeDocs(docs);
+        if (docs) {
+          setKnowledgeDocs(docs);
+          const validDocIds = new Set(docs.map(d => d.id));
+          
+          if (asts) {
+            const cleanedAssistants = asts.map(ast => ({
+              ...ast,
+              knowledge_docs: (ast.knowledge_docs || []).filter((id: string) => validDocIds.has(id))
+            }));
+            setAssistants(cleanedAssistants);
+            if (cleanedAssistants.length > 0) setActiveAssistant(cleanedAssistants[0]);
+          }
+        } else if (asts) {
+          setAssistants(asts);
+          if (asts.length > 0) setActiveAssistant(asts[0]);
+        }
 
         const { data: ws } = await supabase.from('workspaces').select('*').eq('id', userRecord.workspace_id).single();
         if (ws) setWorkspace(ws);
@@ -251,19 +261,12 @@ export default function AssistantsPage() {
 
   const handleCreate = async (templateId: string) => {
     if (!workspaceId) return;
-    
-    if (!newAssistantName.trim()) {
-      setSnackbarMessage("Пожалуйста, дайте имя ассистенту");
-      setSnackbarSeverity("error");
-      setSnackbarOpen(true);
-      return;
-    }
 
     const tpl = ASSISTANT_TEMPLATES.find(t => t.id === templateId) || ASSISTANT_TEMPLATES[0];
 
     const newAst = {
       workspace_id: workspaceId,
-      name: newAssistantName || tpl.name,
+      name: newAssistantName.trim() || (templateId === 'blank' ? "Новый ассистент" : tpl.name),
       system_prompt: tpl.system_prompt,
       voice_id: "alena",
       voice_speed: tpl.voice_speed,
@@ -351,6 +354,18 @@ export default function AssistantsPage() {
     }
   };
 
+  const handleSelectTemplate = (templateId: string) => {
+    setSelectedTemplate(templateId);
+    const tpl = ASSISTANT_TEMPLATES.find(t => t.id === templateId);
+    if (tpl) {
+      if (templateId === 'blank') {
+        setNewAssistantName("");
+      } else {
+        setNewAssistantName(tpl.name);
+      }
+    }
+  };
+
   const updateField = (field: string, value: any) => {
     if (activeAssistant) {
       setActiveAssistant({ ...activeAssistant, [field]: value });
@@ -369,7 +384,17 @@ export default function AssistantsPage() {
     <Box sx={{ display: 'flex', flex: 1, height: '100%', overflow: 'hidden' }}>
       <Box sx={{ width: DRAWER_WIDTH_LIST, borderRight: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
         <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
-          <Button variant="contained" size="large" fullWidth startIcon={<Add />} onClick={() => setIsTemplateModalOpen(true)}>
+          <Button 
+            variant="contained" 
+            size="large" 
+            fullWidth 
+            startIcon={<Add />} 
+            onClick={() => {
+              setIsTemplateModalOpen(true);
+              setNewAssistantName("");
+              setSelectedTemplate("blank");
+            }}
+          >
             Создать ассистента
           </Button>
           <TextField
@@ -504,10 +529,24 @@ export default function AssistantsPage() {
                         </Tooltip>
                       </Box>
                       <TextField 
-                        multiline rows={8} fullWidth 
+                        multiline rows={14} fullWidth 
                         value={activeAssistant.system_prompt || ""}
                         onChange={(e) => updateField('system_prompt', e.target.value)}
-                        sx={{ '& .MuiInputBase-root': { fontSize: '0.875rem', fontFamily: 'monospace' } }}
+                        sx={{ 
+                          '& .MuiInputBase-root': { 
+                            fontSize: '0.875rem', 
+                            fontFamily: 'monospace',
+                            alignItems: 'flex-start'
+                          },
+                          '& .MuiInputBase-input': {
+                            resize: 'vertical',
+                            overflow: 'auto',
+                            backgroundImage: 'linear-gradient(135deg, transparent 0%, transparent 70%, #6366f1 70%, #6366f1 100%)',
+                            backgroundSize: '16px 16px',
+                            backgroundRepeat: 'no-repeat',
+                            backgroundPosition: 'calc(100% - 2px) calc(100% - 2px)',
+                          }
+                        }}
                       />
                     </Box>
 
@@ -547,7 +586,6 @@ export default function AssistantsPage() {
                             onChange={(e) => updateField('tts_provider', e.target.value)}
                           >
                             <MenuItem value="yandex">Yandex SpeechKit</MenuItem>
-                            <MenuItem value="openai">OpenAI TTS</MenuItem>
                           </Select>
                         </FormControl>
                       </Grid>
@@ -555,23 +593,19 @@ export default function AssistantsPage() {
                         <FormControl fullWidth size="small">
                           <InputLabel>Голос</InputLabel>
                           <Select 
-                            value={activeAssistant.voice_id || 'alena'} 
+                            value={['alena', 'filipp', 'jane', 'oksana', 'omazh', 'zahar', 'ermil'].includes(activeAssistant.voice_id) ? activeAssistant.voice_id : 'alena'} 
                             label="Голос"
                             onChange={(e) => updateField('voice_id', e.target.value)}
                           >
-                            {activeAssistant.tts_provider === 'openai' ? (
-                              <>
-                                <MenuItem value="alloy">Alloy (Унисекс)</MenuItem>
-                                <MenuItem value="echo">Echo (Мужской)</MenuItem>
-                                <MenuItem value="nova">Nova (Женский)</MenuItem>
-                              </>
-                            ) : (
-                              <>
-                                <MenuItem value="alena">Алена</MenuItem>
-                                <MenuItem value="filipp">Филипп</MenuItem>
-                                <MenuItem value="jane">Джейн</MenuItem>
-                              </>
-                            )}
+                            {/* Женские голоса */}
+                            <MenuItem value="alena">Алена</MenuItem>
+                            <MenuItem value="oksana">Оксана</MenuItem>
+                            <MenuItem value="jane">Джейн</MenuItem>
+                            <MenuItem value="omazh">Омаж</MenuItem>
+                            {/* Мужские голоса */}
+                            <MenuItem value="filipp">Филипп</MenuItem>
+                            <MenuItem value="zahar">Захар</MenuItem>
+                            <MenuItem value="ermil">Ермил</MenuItem>
                           </Select>
                         </FormControl>
                       </Grid>
@@ -737,7 +771,7 @@ export default function AssistantsPage() {
               fullWidth
               value={newAssistantName}
               onChange={(e) => setNewAssistantName(e.target.value)}
-              placeholder="Введите имя своего ассистента"
+              placeholder="Введите имя ассистента"
               sx={{
                 mb: 4,
                 '& .MuiOutlinedInput-root': {
@@ -753,7 +787,7 @@ export default function AssistantsPage() {
 
           {/* Blank Template (Highlighted) */}
           <Card
-            onClick={() => setSelectedTemplate('blank')}
+            onClick={() => handleSelectTemplate('blank')}
             sx={{
               mb: 3, borderRadius: 3, cursor: 'pointer',
               bgcolor: selectedTemplate === 'blank' ? 'rgba(99, 102, 241, 0.05)' : 'transparent',
@@ -787,7 +821,7 @@ export default function AssistantsPage() {
                   return (
                   <Grid size={6} key={tpl.id}>
                     <Card
-                      onClick={() => setSelectedTemplate(tpl.id)}
+                      onClick={() => handleSelectTemplate(tpl.id)}
                       sx={{
                         height: '100%', minHeight: 140, borderRadius: 3, cursor: 'pointer',
                         bgcolor: isSelected ? 'rgba(99, 102, 241, 0.05)' : 'transparent',
