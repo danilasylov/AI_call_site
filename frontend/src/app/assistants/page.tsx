@@ -4,7 +4,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { 
   Box, Typography, Grid2 as Grid, Card, CardContent, Chip, TextField,
   IconButton, Avatar, List, ListItem, ListItemButton, ListItemIcon, ListItemText,
-  Button, Select, MenuItem, Slider, Switch, FormControl, InputLabel,
+  Button, Select, Menu, MenuItem, Slider, Switch, FormControl, InputLabel,
   Accordion, AccordionSummary, AccordionDetails, InputAdornment, Tooltip,
   CircularProgress, Divider, Dialog, DialogTitle, DialogContent, InputBase,
   Snackbar, Alert, Drawer, Stack, Paper
@@ -12,10 +12,12 @@ import {
 import { 
   SmartToy, Save, LibraryBooks, Mic, Search, InfoOutlined, 
   ExpandMore, Add, Public, Delete, Edit, Close, Bolt, SupportAgent, 
-  EventNote, Badge, PersonAdd, HelpOutline, AddCircleOutline
+  EventNote, Badge, PersonAdd, HelpOutline, AddCircleOutline, MoreVert,
+  History, Book, ContentCopy, DeleteOutline, ArrowDropDown, Textsms
 } from '@mui/icons-material';
 import { supabase } from "@/lib/supabase";
 import { VoiceTestModal } from "@/components/VoiceTestModal";
+import { ChatTestDrawer } from "@/components/ChatTestDrawer";
 
 const DRAWER_WIDTH_LIST = 320;
 
@@ -212,6 +214,12 @@ export default function AssistantsPage() {
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
   const [snackbarSeverity, setSnackbarSeverity] = useState<"success" | "error">("success");
+  
+  const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
+  const isMenuOpen = Boolean(menuAnchorEl);
+
+  const [testMenuAnchorEl, setTestMenuAnchorEl] = useState<null | HTMLElement>(null);
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -321,7 +329,9 @@ export default function AssistantsPage() {
       auto_status_enabled: activeAssistant.auto_status_enabled,
       post_analysis_prompt: activeAssistant.post_analysis_prompt,
       knowledge_docs: activeAssistant.knowledge_docs || [],
-      calendar_enabled: activeAssistant.calendar_enabled
+      calendar_enabled: activeAssistant.calendar_enabled,
+      yandex_email: activeAssistant.yandex_email,
+      yandex_app_password: activeAssistant.yandex_app_password
     }).eq('id', activeAssistant.id).select().single();
     
     if (data) {
@@ -352,6 +362,55 @@ export default function AssistantsPage() {
       setSnackbarSeverity("error");
       setSnackbarOpen(true);
     }
+  };
+
+  const handleDuplicate = async () => {
+    if (!activeAssistant || !workspaceId) return;
+    setSaving(true);
+    
+    // Подготовка данных для нового ассистента (копируем всё, кроме ID и дат)
+    const duplicateData = {
+      workspace_id: workspaceId,
+      name: `${activeAssistant.name} (Дубликат)`,
+      system_prompt: activeAssistant.system_prompt,
+      voice_id: activeAssistant.voice_id,
+      voice_speed: activeAssistant.voice_speed,
+      voice_emotion: activeAssistant.voice_emotion,
+      tts_provider: activeAssistant.tts_provider,
+      webhook_url: activeAssistant.webhook_url,
+      language_model: activeAssistant.language_model,
+      model_version: activeAssistant.model_version,
+      first_message_mode: activeAssistant.first_message_mode,
+      first_message_text: activeAssistant.first_message_text,
+      allow_interruptions: activeAssistant.allow_interruptions,
+      temperature: activeAssistant.temperature,
+      max_tokens: activeAssistant.max_tokens,
+      google_calendar_enabled: activeAssistant.google_calendar_enabled,
+      transfer_to_human_enabled: activeAssistant.transfer_to_human_enabled,
+      auto_status_enabled: activeAssistant.auto_status_enabled,
+      post_analysis_prompt: activeAssistant.post_analysis_prompt,
+      knowledge_docs: activeAssistant.knowledge_docs || [],
+      calendar_enabled: activeAssistant.calendar_enabled
+    };
+
+    const { data, error } = await supabase
+      .from('assistants')
+      .insert(duplicateData)
+      .select()
+      .single();
+
+    if (error) {
+      setSnackbarMessage("Ошибка при дублировании: " + error.message);
+      setSnackbarSeverity("error");
+      setSnackbarOpen(true);
+    } else if (data) {
+      setAssistants([...assistants, data]);
+      setActiveAssistant(data);
+      setSnackbarMessage("Ассистент продублирован");
+      setSnackbarSeverity("success");
+      setSnackbarOpen(true);
+    }
+    setSaving(false);
   };
 
   const handleSelectTemplate = (templateId: string) => {
@@ -464,15 +523,128 @@ export default function AssistantsPage() {
                 />
                 <Chip label="Активен" color="success" size="small" variant="outlined" sx={{ height: 24, fontSize: '0.65rem', fontWeight: 700 }} />
               </Box>
-              <Stack direction="row" spacing={2}>
-                <Button variant="outlined" startIcon={<Mic />} sx={{ color: 'warning.main', borderColor: 'warning.light' }} onClick={() => setIsTestModalOpen(true)}>
-                  Тест в браузере
-                </Button>
-                <Button variant="contained" startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <Save />} onClick={handleSave} disabled={saving}>
+              <Stack direction="row" spacing={2} alignItems="center">
+                <Box sx={{ display: 'flex', border: '1px solid', borderColor: 'warning.light', borderRadius: 2, overflow: 'hidden' }}>
+                  <Button 
+                    variant="text" 
+                    startIcon={<Mic />} 
+                    sx={{ 
+                      color: 'warning.main', 
+                      height: 40,
+                      whiteSpace: 'nowrap',
+                      px: 2,
+                      borderRight: '1px solid',
+                      borderColor: 'warning.light',
+                      borderRadius: 0,
+                      '&:hover': { bgcolor: 'rgba(237, 108, 2, 0.04)' }
+                    }} 
+                    onClick={() => setIsTestModalOpen(true)}
+                  >
+                    Тест
+                  </Button>
+                  <IconButton
+                    size="small"
+                    onClick={(e) => setTestMenuAnchorEl(e.currentTarget)}
+                    sx={{ 
+                      color: 'warning.main', 
+                      borderRadius: 0,
+                      px: 0.5,
+                      '&:hover': { bgcolor: 'rgba(237, 108, 2, 0.04)' }
+                    }}
+                  >
+                    <ArrowDropDown />
+                  </IconButton>
+                </Box>
+                
+                <Menu
+                  anchorEl={testMenuAnchorEl}
+                  open={Boolean(testMenuAnchorEl)}
+                  onClose={() => setTestMenuAnchorEl(null)}
+                  PaperProps={{
+                    sx: { mt: 1, minWidth: 160, borderRadius: 2 }
+                  }}
+                >
+                  <MenuItem onClick={() => { setTestMenuAnchorEl(null); setIsTestModalOpen(true); }} sx={{ gap: 1.5 }}>
+                    <Mic fontSize="small" color="primary" />
+                    <Typography variant="body2">Голосовой тест</Typography>
+                  </MenuItem>
+                  <MenuItem onClick={() => { setTestMenuAnchorEl(null); setIsChatOpen(true); }} sx={{ gap: 1.5 }}>
+                    <Textsms fontSize="small" color="primary" />
+                    <Typography variant="body2">Текстовый чат</Typography>
+                  </MenuItem>
+                </Menu>
+
+                <Button 
+                  variant="contained" 
+                  startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <Save />} 
+                  onClick={handleSave} 
+                  disabled={saving}
+                  sx={{ height: 40, whiteSpace: 'nowrap' }}
+                >
                   {saving ? 'Сохранение...' : 'Сохранить'}
                 </Button>
+                <IconButton 
+                  onClick={(e) => setMenuAnchorEl(e.currentTarget)}
+                  sx={{ 
+                    border: '1px solid', 
+                    borderColor: 'divider', 
+                    borderRadius: 2,
+                    height: 40,
+                    width: 40
+                  }}
+                >
+                  <MoreVert />
+                </IconButton>
               </Stack>
             </Box>
+
+            <Menu
+              anchorEl={menuAnchorEl}
+              open={isMenuOpen}
+              onClose={() => setMenuAnchorEl(null)}
+              transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+              anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+              PaperProps={{
+                sx: { 
+                  mt: 1, 
+                  minWidth: 180,
+                  borderRadius: 2,
+                  boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+                  border: '1px solid',
+                  borderColor: 'divider'
+                }
+              }}
+            >
+              <MenuItem onClick={() => setMenuAnchorEl(null)} sx={{ gap: 1.5, py: 1 }}>
+                <History fontSize="small" sx={{ opacity: 0.7 }} />
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>История версий</Typography>
+              </MenuItem>
+              <MenuItem onClick={() => setMenuAnchorEl(null)} sx={{ gap: 1.5, py: 1 }}>
+                <Book fontSize="small" sx={{ opacity: 0.7 }} />
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>Логи звонков</Typography>
+              </MenuItem>
+              <MenuItem 
+                onClick={() => {
+                  setMenuAnchorEl(null);
+                  handleDuplicate();
+                }} 
+                sx={{ gap: 1.5, py: 1 }}
+              >
+                <PersonAdd fontSize="small" sx={{ opacity: 0.7 }} />
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>Дублировать</Typography>
+              </MenuItem>
+              <Divider sx={{ my: 1 }} />
+              <MenuItem 
+                onClick={() => {
+                  setMenuAnchorEl(null);
+                  handleDelete();
+                }} 
+                sx={{ gap: 1.5, py: 1, color: 'error.main' }}
+              >
+                <DeleteOutline fontSize="small" />
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>Удалить</Typography>
+              </MenuItem>
+            </Menu>
 
             <Box sx={{ flex: 1, overflowY: 'auto', p: 4 }}>
               <Box sx={{ maxWidth: 800, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -571,7 +743,7 @@ export default function AssistantsPage() {
                   </AccordionDetails>
                 </Accordion>
 
-                <Accordion>
+                <Accordion defaultExpanded>
                   <AccordionSummary expandIcon={<ExpandMore />}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Голос и Речь</Typography>
                   </AccordionSummary>
@@ -636,7 +808,7 @@ export default function AssistantsPage() {
                   </AccordionDetails>
                 </Accordion>
 
-                <Accordion>
+                <Accordion defaultExpanded>
                   <AccordionSummary expandIcon={<ExpandMore />}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>База знаний (RAG)</Typography>
                   </AccordionSummary>
@@ -678,7 +850,7 @@ export default function AssistantsPage() {
                   </AccordionDetails>
                 </Accordion>
 
-                <Accordion>
+                <Accordion defaultExpanded>
                   <AccordionSummary expandIcon={<ExpandMore />}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Интеграции и Функции</Typography>
                   </AccordionSummary>
@@ -694,38 +866,47 @@ export default function AssistantsPage() {
                       />
                     </Box>
 
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
-                      <Box>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <Public color="error" fontSize="small" />
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>Яндекс Календарь</Typography>
+                    <Box sx={{ p: 2, borderRadius: 2, border: '1px solid', borderColor: 'divider', bgcolor: activeAssistant.calendar_enabled ? 'rgba(211, 47, 47, 0.04)' : 'transparent' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: activeAssistant.calendar_enabled ? 2 : 0 }}>
+                        <Box>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Public color={activeAssistant.calendar_enabled ? "error" : "disabled"} fontSize="small" />
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>Яндекс Календарь</Typography>
+                          </Box>
+                          <Typography variant="caption" color="text.secondary">Запись клиентов на встречи автоматически.</Typography>
                         </Box>
-                        <Typography variant="caption" color="text.secondary">Запись клиентов на встречи автоматически.</Typography>
+                        <Switch 
+                          checked={activeAssistant.calendar_enabled ?? false}
+                          onChange={(e) => updateField('calendar_enabled', e.target.checked)}
+                        />
                       </Box>
-                      <Switch 
-                        checked={activeAssistant.calendar_enabled ?? false}
-                        onChange={(e) => updateField('calendar_enabled', e.target.checked)}
-                      />
+
+                      {activeAssistant.calendar_enabled && (
+                        <Stack spacing={2} sx={{ mt: 2 }}>
+                          <Divider />
+                          <TextField
+                            fullWidth size="small"
+                            label="Логин (Яндекс.Почта)"
+                            value={activeAssistant.yandex_email || ""}
+                            onChange={(e) => updateField("yandex_email", e.target.value)}
+                            placeholder="example@yandex.ru"
+                          />
+                          <TextField
+                            fullWidth size="small"
+                            label="Пароль приложения"
+                            type="password"
+                            value={activeAssistant.yandex_app_password || ""}
+                            onChange={(e) => updateField("yandex_app_password", e.target.value)}
+                            placeholder="xxxx xxxx xxxx xxxx"
+                            helperText="Создается в Яндекс ID -> Пароли приложений -> Календарь"
+                          />
+                        </Stack>
+                      )}
                     </Box>
                   </AccordionDetails>
                 </Accordion>
 
-                <Box sx={{ mt: 6, p: 3, border: '1px solid', borderColor: 'error.light', borderRadius: 3, bgcolor: 'rgba(211, 47, 47, 0.04)' }}>
-                  <Typography variant="subtitle2" sx={{ color: 'error.main', fontWeight: 800, mb: 1, textTransform: 'uppercase' }}>Опасная зона</Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 2 }}>
-                    Удаление ассистента приведет к потере всех его настроек и связанных логов звонков (если база данных не настроена иначе).
-                  </Typography>
-                  <Button 
-                    variant="outlined" 
-                    color="error" 
-                    startIcon={<Delete />} 
-                    size="small"
-                    onClick={handleDelete}
-                    sx={{ borderRadius: 2, fontWeight: 700 }}
-                  >
-                    Удалить ассистента
-                  </Button>
-                </Box>
+                 <Box sx={{ mb: 8 }} />
 
                 <Box sx={{ mb: 8 }} />
               </Box>
@@ -738,6 +919,13 @@ export default function AssistantsPage() {
         isOpen={isTestModalOpen} 
         onClose={() => setIsTestModalOpen(false)} 
         assistant={activeAssistant} 
+        workspace={workspace}
+      />
+
+      <ChatTestDrawer 
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        assistant={activeAssistant}
         workspace={workspace}
       />
 

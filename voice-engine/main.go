@@ -59,6 +59,7 @@ type AssistantConfig struct {
 
 type WSMessage struct {
 	Type    string `json:"type"` // "text", "audio", "status"
+	Text    string `json:"text,omitempty"`
 	Content string `json:"content,omitempty"`
 }
 
@@ -71,6 +72,9 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	log.Println("Клиент подключился")
+	assistantID := r.URL.Query().Get("assistant_id")
+	workspaceID := r.URL.Query().Get("workspace_id")
+	log.Printf(">>> НОВОЕ ПОДКЛЮЧЕНИЕ: assistant_id=%s, workspace_id=%s <<<\n", assistantID, workspaceID)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -161,8 +165,8 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 
 		go func(text string) {
 			wsMu.Lock()
-			conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: text})
-			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Content: text})
+			conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Text: text})
+			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Text: text})
 			wsMu.Unlock()
 
 			voiceID := config.VoiceID
@@ -199,7 +203,7 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 		mu.Unlock()
 
 		wsMu.Lock()
-		conn.WriteJSON(WSMessage{Type: "user_text", Content: text})
+		conn.WriteJSON(WSMessage{Type: "user_text", Text: text})
 		wsMu.Unlock()
 
 		// Динамический RAG: Ищем релевантные куски в базе знаний
@@ -297,6 +301,7 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 
 		var fullAssistantReply strings.Builder
 		var sentenceBuffer strings.Builder
+		commandExecuted := false
 
 		for chunk := range gptChan {
 			mu.Lock()
@@ -315,7 +320,8 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 
 			// Перехват команды календаря из потока
 			totalText := fullAssistantReply.String()
-			if strings.Contains(totalText, "[[YANDEX_CAL:") && strings.Contains(totalText, "]]") {
+			if strings.Contains(totalText, "[[YANDEX_CAL:") && strings.Contains(totalText, "]]") && !commandExecuted {
+				commandExecuted = true
 				startIdx := strings.Index(totalText, "[[")
 				endIdx := strings.Index(totalText, "]]") + 2
 				command := totalText[startIdx:endIdx]
@@ -326,19 +332,27 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 				
 				// Запускаем запись в календарь асинхронно
 				if config.YandexEmail != "" && config.YandexAppPassword != "" {
-					parts := strings.Split(strings.Trim(command, "[]"), ":")
-					if len(parts) >= 2 {
-						data := strings.Split(strings.Join(parts[1:], ":"), "|") 
-						if len(data) >= 1 {
-							dateStr := strings.TrimSpace(data[0])
-							summary := "Запись от Ассистента"
-							if len(data) > 1 {
-								summary = strings.TrimSpace(data[1])
-							}
-							log.Printf(">>> ЗАПИСЬ В КАЛЕНДАРЬ (CalDAV): %s на %s <<<\n", summary, dateStr)
-							go yandex.AddCalendarEvent(config.YandexEmail, config.YandexAppPassword, summary, dateStr, "Звонок через АИ Ассистента")
-						}
-					}
+					// Убираем внешние скобки [[ ... ]]
+                    inner := strings.TrimSpace(strings.Trim(command, "[]"))
+                    // Ожидается YANDEX_CAL: YYYY-MM-DDTHH:MM:SS | Название
+                    if strings.HasPrefix(inner, "YANDEX_CAL:") {
+                        content := strings.TrimPrefix(inner, "YANDEX_CAL:")
+                        dataParts := strings.Split(content, "|")
+                        if len(dataParts) >= 1 {
+                            dateStr := strings.TrimSpace(dataParts[0])
+                            summary := "Запись от Ассистента"
+                            if len(dataParts) > 1 {
+                                summary = strings.TrimSpace(dataParts[1])
+                            }
+                            log.Printf(">>> ЗАПУСК ЗАПИСИ (CalDAV): %s на %s <<<\n", summary, dateStr)
+                            go func() {
+                                err := yandex.AddCalendarEvent(config.YandexEmail, config.YandexAppPassword, summary, dateStr, "Звонок через АИ Ассистента")
+                                if err != nil {
+                                    log.Printf("!!! ОШИБКА КАЛЕНДАРЯ: %v !!!\n", err)
+                                }
+                            }()
+                        }
+                    }
 				}
 				
 				// Очищаем sentenceBuffer от команды (оставляем только текст до команды)
@@ -360,7 +374,7 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 			
 			if displayChunk != "" || !strings.Contains(chunk, "[") {
 				wsMu.Lock()
-				conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Content: displayChunk})
+				conn.WriteJSON(WSMessage{Type: "bot_text_chunk", Text: displayChunk})
 				wsMu.Unlock()
 			}
 
@@ -432,7 +446,7 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 			mu.Unlock()
 			
 			wsMu.Lock()
-			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Content: finalReply})
+			conn.WriteJSON(WSMessage{Type: "bot_text_finished", Text: finalReply})
 			wsMu.Unlock()
 		}
 	}
@@ -569,6 +583,27 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 						totalSTTSeconds += sessionSeconds
 					}
 					mu.Unlock()
+				} else if msg.Type == "user_text" && msg.Text != "" {
+					log.Printf(">>> ПОЛУЧЕН ТЕКСТ ИЗ ЧАТА: %s <<<", msg.Text)
+					
+					mu.Lock()
+					if gptCancel != nil {
+						gptCancel()
+					}
+					
+					// Прерываем воспроизведение на фронтенде
+					wsMu.Lock()
+					conn.WriteJSON(WSMessage{Type: "interrupt"})
+					wsMu.Unlock()
+
+					// Сохраняем в историю
+					history = append(history, yandex.Message{Role: "user", Text: msg.Text})
+
+					var gptCtx context.Context
+					gptCtx, gptCancel = context.WithCancel(ctx)
+					mu.Unlock()
+
+					go handleGPTAndTTS(gptCtx, msg.Text)
 				}
 			} else {
 				log.Printf("JSON Unmarshal error: %v\n", err)
