@@ -17,8 +17,8 @@ import (
 	"voice-engine/internal/supabase"
 	"voice-engine/internal/yandex"
 
-	"github.com/joho/godotenv"
 	"github.com/gorilla/websocket"
+	"github.com/joho/godotenv"
 	"github.com/yandex-cloud/go-genproto/yandex/cloud/ai/stt/v3"
 )
 
@@ -55,6 +55,7 @@ type AssistantConfig struct {
 	PostAnalysisPrompt string   `json:"post_analysis_prompt"`
 	YandexEmail        string   `json:"yandex_email"`
 	YandexAppPassword   string  `json:"yandex_app_password"`
+	ChatMode           bool     `json:"chat_mode"`
 }
 
 type WSMessage struct {
@@ -78,6 +79,8 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	
+	startTime := time.Now()
 
 	_, firstMsg, err := conn.ReadMessage()
 	if err != nil {
@@ -89,15 +92,21 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 	if config.FolderID == "" {
 		config.FolderID = os.Getenv("YANDEX_FOLDER_ID")
 		if config.FolderID == "" {
-			config.FolderID = "b1gt9ear1kuib5fkbumb" // Фоллбэк если совсем ничего нет
+			config.FolderID = "b1gt9ear1kuib5fkbumb" 
 		}
 	}
 	if config.ApiKey == "" {
 		config.ApiKey = os.Getenv("YANDEX_API_KEY")
-		if config.ApiKey == "" {
-			config.ApiKey = os.Getenv("YANDEX_API_KEY") // Фоллбэк
-		}
 	}
+
+	apiKeyShort := ""
+	if len(config.ApiKey) > 4 {
+		apiKeyShort = config.ApiKey[len(config.ApiKey)-4:]
+	}
+
+	log.Printf(">>> ИСПОЛЬЗУЕМЫЕ КЛЮЧИ: FolderID='%s', ApiKey='...%s' (len=%d) <<<", 
+		config.FolderID, apiKeyShort, len(config.ApiKey))
+
 	if config.MaxTokens <= 0 {
 		config.MaxTokens = 50 // Значение по умолчанию для коротких голосовых ответов
 	}
@@ -144,7 +153,6 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 		wsMu      sync.Mutex // Синхронизация записи в WebSocket
 		
 		// Биллинг-счетчики
-		startTime      = time.Now()
 		totalCharsUsed = 0
 		totalTokens    = 0
 		totalSTTSeconds = 0 // Учитывает кратные 15 секундам сессии
@@ -417,21 +425,26 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 						continue
 					}
 
-					log.Printf(">>> TTS (Cleaned): %s <<<", cleanSentence)
-					audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, cleanSentence, voiceID, speed, emotion)
-					if err == nil {
-						mu.Lock()
-						totalCharsUsed += len(sentence)
-						mu.Unlock()
-						// Отправляем чанк аудио на фронт
-						select {
-						case <-gptCtx.Done():
-							// Прервано, не отправляем аудио
-						default:
-							wsMu.Lock()
-							conn.WriteMessage(websocket.BinaryMessage, audio)
-							wsMu.Unlock()
+					if !config.ChatMode {
+						log.Printf(">>> TTS (Cleaned): %s <<<", cleanSentence)
+						audio, err := yandex.SynthesizeREST(config.FolderID, config.ApiKey, cleanSentence, voiceID, speed, emotion)
+						if err == nil {
+							mu.Lock()
+							totalCharsUsed += len(sentence)
+							mu.Unlock()
+							// Отправляем чанк аудио на фронт
+							select {
+							case <-gptCtx.Done():
+								// Прервано, не отправляем аудио
+							default:
+								wsMu.Lock()
+								conn.WriteMessage(websocket.BinaryMessage, audio)
+								wsMu.Unlock()
+							}
 						}
+					} else {
+						// В режиме чата просто логируем текст предложения
+						log.Printf(">>> CHAT REPLY CHUNK: %s <<<", cleanSentence)
 					}
 					sentenceBuffer.Reset()
 				}
@@ -541,12 +554,71 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer func() {
+		// Даем небольшую паузу, чтобы GPT успел дописать последний ответ в историю
+		time.Sleep(1500 * time.Millisecond)
+		
 		mu.Lock()
 		if sttCancel != nil { sttCancel() }
 		if gptCancel != nil { gptCancel() }
+
+		// Собираем транскрипт (пропуская system)
+		var transcriptBuffer strings.Builder
+		for _, msg := range history {
+			if msg.Role == "user" {
+				transcriptBuffer.WriteString("Вы: " + msg.Text + "\n")
+			} else if msg.Role == "assistant" {
+				transcriptBuffer.WriteString("Ассистент: " + msg.Text + "\n\n")
+			}
+		}
+		transcript := transcriptBuffer.String()
 		mu.Unlock()
+
 		conn.Close()
 		log.Println(">>> Тестовая сессия закрыта, ресурсы очищены <<<")
+
+		// Сохраняем лог в БД
+		sUrl := config.SupabaseUrl
+		if sUrl == "" { sUrl = os.Getenv("SUPABASE_URL") }
+		sKey := config.SupabaseKey
+		if sKey == "" { sKey = os.Getenv("SUPABASE_KEY") }
+
+		if sUrl != "" && sKey != "" && workspaceID != "" && transcript != "" {
+			log.Printf(">>> СОХРАНЕНИЕ В SUPABASE: Workspace=%s, Assistant=%s, Symbols=%d <<<", workspaceID, assistantID, len(transcript))
+			duration := int(time.Since(startTime).Seconds())
+			
+			// Более точный расчет стоимости (примерные цены Яндекса)
+			sttCost := float64(totalSTTSeconds) * (0.4 / 15.0)
+			ttsCost := float64(totalCharsUsed) * (0.4 / 1000.0)
+			gptCost := float64(totalTokens) * (0.4 / 1000.0)
+			totalCost := sttCost + ttsCost + gptCost
+			
+			targetLabel := "Голосовой тест"
+			callType := "voice_test"
+			if config.ChatMode {
+				targetLabel = "Текстовый тест"
+				callType = "chat_test"
+			}
+
+			sbClient := supabase.NewClient(sUrl, sKey)
+			err := sbClient.SaveCallLog(supabase.CallLog{
+				WorkspaceID:     workspaceID,
+				AssistantID:     assistantID,
+				CallType:        callType,
+				Status:          "completed",
+				DurationSeconds: duration,
+				Transcript:      transcript,
+				Cost:            totalCost,
+				TargetPhone:     targetLabel,
+			})
+			if err != nil {
+				log.Printf("!!! ОШИБКА СОХРАНЕНИЯ В SUPABASE: %v !!!\n", err)
+			} else {
+				log.Println(">>> УСПЕХ: Лог звонка сохранен в историю <<<")
+			}
+		} else {
+			log.Printf(">>> ПРОПУСК СОХРАНЕНИЯ: URL=%v, Key=%v, Workspace=%v, TranscriptLen=%d <<<", 
+				sUrl != "", sKey != "", workspaceID != "", len(transcript))
+		}
 	}()
 
 	for {
@@ -596,9 +668,6 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 					conn.WriteJSON(WSMessage{Type: "interrupt"})
 					wsMu.Unlock()
 
-					// Сохраняем в историю
-					history = append(history, yandex.Message{Role: "user", Text: msg.Text})
-
 					var gptCtx context.Context
 					gptCtx, gptCancel = context.WithCancel(ctx)
 					mu.Unlock()
@@ -628,17 +697,7 @@ func handleTestCall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Завершение сессии и пост-анализ
-	go func() {
-		duration := int(time.Since(startTime).Seconds())
-		transcript := ""
-		for _, m := range history {
-			if m.Role != "system" {
-				transcript += fmt.Sprintf("%s: %s\n", m.Role, m.Text)
-			}
-		}
-		saveCallAndAnalyze(config, transcript, duration, totalCharsUsed, totalTokens, totalSTTSeconds)
-	}()
+	// Конец основной функции
 }
 
 func saveCallAndAnalyze(config AssistantConfig, transcript string, durationSec int, charsUsed int, tokensUsed int, sttBillableSeconds int) {
@@ -779,6 +838,7 @@ func main() {
 
 	http.HandleFunc("/ws/test-assistant", handleTestCall)
 	http.HandleFunc("/api/vectorize", handleVectorize)
+	
 	log.Println("Voice Engine running on :8080")
 	http.ListenAndServe(":8080", nil)
 }

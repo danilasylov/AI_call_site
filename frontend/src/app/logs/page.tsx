@@ -88,10 +88,12 @@ export default function CallLogsPage() {
                   <TableCell>
                     <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {call.call_type === 'test' ? 'Браузерный тест' : (call.phone || 'Входящий')}
+                        {call.call_type?.includes('test') ? 'Браузерный тест' : (call.phone || 'Входящий')}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', fontSize: 9, letterSpacing: 0.5 }}>
-                        {call.call_type}
+                        {call.call_type === 'voice_test' ? 'Голосовой тест' : 
+                         call.call_type === 'chat_test' ? 'Текстовый тест' : 
+                         call.call_type}
                       </Typography>
                     </Box>
                   </TableCell>

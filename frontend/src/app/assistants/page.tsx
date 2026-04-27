@@ -16,8 +16,7 @@ import {
   History, Book, ContentCopy, DeleteOutline, ArrowDropDown, Textsms
 } from '@mui/icons-material';
 import { supabase } from "@/lib/supabase";
-import { VoiceTestModal } from "@/components/VoiceTestModal";
-import { ChatTestDrawer } from "@/components/ChatTestDrawer";
+import { UnifiedTestDrawer } from "@/components/UnifiedTestDrawer";
 
 const DRAWER_WIDTH_LIST = 320;
 
@@ -218,9 +217,6 @@ export default function AssistantsPage() {
   const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
   const isMenuOpen = Boolean(menuAnchorEl);
 
-  const [testMenuAnchorEl, setTestMenuAnchorEl] = useState<null | HTMLElement>(null);
-  const [isChatOpen, setIsChatOpen] = useState(false);
-
   useEffect(() => {
     async function loadData() {
       const { data: { session } } = await supabase.auth.getSession();
@@ -368,7 +364,6 @@ export default function AssistantsPage() {
     if (!activeAssistant || !workspaceId) return;
     setSaving(true);
     
-    // Подготовка данных для нового ассистента (копируем всё, кроме ID и дат)
     const duplicateData = {
       workspace_id: workspaceId,
       name: `${activeAssistant.name} (Дубликат)`,
@@ -524,55 +519,15 @@ export default function AssistantsPage() {
                 <Chip label="Активен" color="success" size="small" variant="outlined" sx={{ height: 24, fontSize: '0.65rem', fontWeight: 700 }} />
               </Box>
               <Stack direction="row" spacing={2} alignItems="center">
-                <Box sx={{ display: 'flex', border: '1px solid', borderColor: 'warning.light', borderRadius: 2, overflow: 'hidden' }}>
-                  <Button 
-                    variant="text" 
-                    startIcon={<Mic />} 
-                    sx={{ 
-                      color: 'warning.main', 
-                      height: 40,
-                      whiteSpace: 'nowrap',
-                      px: 2,
-                      borderRight: '1px solid',
-                      borderColor: 'warning.light',
-                      borderRadius: 0,
-                      '&:hover': { bgcolor: 'rgba(237, 108, 2, 0.04)' }
-                    }} 
-                    onClick={() => setIsTestModalOpen(true)}
-                  >
-                    Тест
-                  </Button>
-                  <IconButton
-                    size="small"
-                    onClick={(e) => setTestMenuAnchorEl(e.currentTarget)}
-                    sx={{ 
-                      color: 'warning.main', 
-                      borderRadius: 0,
-                      px: 0.5,
-                      '&:hover': { bgcolor: 'rgba(237, 108, 2, 0.04)' }
-                    }}
-                  >
-                    <ArrowDropDown />
-                  </IconButton>
-                </Box>
-                
-                <Menu
-                  anchorEl={testMenuAnchorEl}
-                  open={Boolean(testMenuAnchorEl)}
-                  onClose={() => setTestMenuAnchorEl(null)}
-                  PaperProps={{
-                    sx: { mt: 1, minWidth: 160, borderRadius: 2 }
-                  }}
+                <Button 
+                  variant="outlined" 
+                  color="warning"
+                  startIcon={<Bolt />} 
+                  onClick={() => setIsTestModalOpen(true)}
+                  sx={{ height: 40, fontWeight: 600 }}
                 >
-                  <MenuItem onClick={() => { setTestMenuAnchorEl(null); setIsTestModalOpen(true); }} sx={{ gap: 1.5 }}>
-                    <Mic fontSize="small" color="primary" />
-                    <Typography variant="body2">Голосовой тест</Typography>
-                  </MenuItem>
-                  <MenuItem onClick={() => { setTestMenuAnchorEl(null); setIsChatOpen(true); }} sx={{ gap: 1.5 }}>
-                    <Textsms fontSize="small" color="primary" />
-                    <Typography variant="body2">Текстовый чат</Typography>
-                  </MenuItem>
-                </Menu>
+                  Тест
+                </Button>
 
                 <Button 
                   variant="contained" 
@@ -907,25 +862,16 @@ export default function AssistantsPage() {
                 </Accordion>
 
                  <Box sx={{ mb: 8 }} />
-
-                <Box sx={{ mb: 8 }} />
               </Box>
             </Box>
           </>
         )}
       </Box>
 
-      <VoiceTestModal 
+      <UnifiedTestDrawer 
         isOpen={isTestModalOpen} 
         onClose={() => setIsTestModalOpen(false)} 
         assistant={activeAssistant} 
-        workspace={workspace}
-      />
-
-      <ChatTestDrawer 
-        isOpen={isChatOpen}
-        onClose={() => setIsChatOpen(false)}
-        assistant={activeAssistant}
         workspace={workspace}
       />
 
